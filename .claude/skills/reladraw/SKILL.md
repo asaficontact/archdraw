@@ -15,7 +15,7 @@ That matters here specifically. You can't see the SVG you produced. With auto-la
 
 ## Check it is installed, and the same version as this skill
 
-This skill teaches reladraw 0.32.1. Once per session, before the first render, run:
+This skill teaches reladraw 0.34.0. Once per session, before the first render, run:
 
 ```
 reladraw --version
@@ -79,12 +79,12 @@ node <name> ["<text>" [(<text settings>)]] [<placement> | <attribute>] ...
 
 Leave the text out and the node shows its name (`node parser` reads "parser"). Write `""` for a deliberately blank node. Inside a text, ` / ` (a slash with a space on each side) is a line break; `TCP/IP` and URLs survive.
 
-The body is `shape: rectangle | document | circle | diamond | pill | parallelogram | hexagon | trapezoid | triangle | cylinder | none` (`none` is bare text, for notes and captions; a flowchart shape with no geometric name is `flow-` and its meaning, such as `flow-subprocess` or `flow-delay`; settings follow in a bracket, `shape: triangle (aim: up)`) or `icon: disk | desktop | laptop | package | cubes | cube | database`, a picture with no box. `badge: <icon>` puts a picture beside the text as part of the label. A picture outside the set is declared with `icon <name>` and SVG between `"""` marks; prefer the built-ins.
+The body is `shape: rectangle | document | circle | diamond | pill | parallelogram | hexagon | trapezoid | triangle | cylinder | none` (`none` is bare text, for notes and captions; a flowchart shape with no geometric name is `flow-` and its meaning, such as `flow-subprocess` or `flow-delay`; settings follow in a bracket, `shape: triangle (aim: up)`) or `icon: <name>`, a picture with no box. The pictures are Lucide's icons by Lucide's names (`server`, `database`, `laptop`, `smartphone`, `hard-drive`, `cloud`, `boxes`, …), all listed at https://lucide.dev/icons; look a name up there rather than guessing, and an unknown one is refused with the nearest names. `badge: <icon>` puts a picture beside the text as part of the label. A picture Lucide lacks, such as a product's logo, is declared with `icon <name>` and SVG between `"""` marks.
 
 ```
 node dump  "nightly dump"  shape: document
-node unit  icon: cube  right of dump
-node drive "External HD"  badge: disk  below dump
+node unit  icon: box  right of dump
+node drive "External HD"  badge: hard-drive  below dump
 node aside "a remark that folds" (wrap: 20)  shape: none  right of drive
 ```
 
@@ -137,7 +137,7 @@ A title goes `(inside top)` by default, centered along it; `(inside top, align: 
 
 ### Text
 
-Everything a text says about itself goes in brackets after it: `color`, `size` (`small | normal | large`), `wrap` (fold every n characters) and `align`.
+Everything a text says about itself goes in brackets after it: `color`, `size` (`small | normal | large`), `weight: bold`, `italic: on`, `underline: on`, `wrap` (fold every n characters) and `align`.
 
 ```
 style dim  text: (color: theme-muted)
@@ -145,7 +145,7 @@ node grinder "Grinder / [dim]medium-fine[/dim]"
 node note "a longer remark that folds" (size: small, wrap: 30)  shape: none  below grinder (gap: tight)
 ```
 
-`[dim]…[/dim]` borrows a style's text color and size for a stretch of text; a line that is all small is spaced as a small line. A style hangs the bracket off a key: `style aside  text: (size: small, color: theme-muted)`. **Always give bare text a `(wrap: n)`**, or a sentence is one long line across whatever is beside it.
+`[dim]…[/dim]` borrows a style's text color, size, weight, italic and underline for a stretch of text; a line that is all small is spaced as a small line. A style hangs the bracket off a key: `style aside  text: (size: small, color: theme-muted)`. **Always give bare text a `(wrap: n)`**, or a sentence is one long line across whatever is beside it.
 
 ### Lines
 
@@ -153,7 +153,7 @@ node note "a longer remark that folds" (size: small, wrap: 30)  shape: none  bel
 edge [<name>] <from> -> <to> ["<text>" [(<placement>)]] [attributes]
 ```
 
-`<-`, `<->` and `--` work too, and each end may carry a mark: `a <|-- b`, `a *--o b`, `a diamond--> b`, and for a database's cardinality `a [erd-one] -- [erd-zero-or-many] b` (also `erd-zero-or-one`, `erd-one-or-many`). `from:` and `to:` name the side of the first and second name written: `from: right  to: left`.
+`<-`, `<->` and `--` work too, and each end may carry a mark: `a <|-- b`, `a *--o b`, `a diamond--> b`, an open arrowhead `a --vee b` (UML's async message, transition and dependency), and for a database's cardinality `a [erd-one] -- [erd-zero-or-many] b` (also `erd-zero-or-one`, `erd-one-or-many`). `from:` and `to:` name the side of the first and second name written: `from: right  to: left`.
 
 - **Straight by default**, between the two boxes and through anything in between, which is reported. `line: (path: square)` or `line: (path: curved)` for a route read off the line's own two boxes and sides.
 - **`via:` lists the places a line passes**: `via: cache top` runs just above `cache`; `via: between a and b` goes through the point between them; `via: proxy` goes through a box's center. This is how to take a line round something.

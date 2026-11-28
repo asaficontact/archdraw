@@ -15,14 +15,14 @@ import {
 } from './constants.js';
 import { isErdMark, type Attrs, type Mark, type NodeCorners } from './ast.js';
 import { SourceError } from './errors.js';
-import { ICON_STROKE, type Icon, type IconTone, type LetterIcon, type Outline } from './icons.js';
+import { type Icon, type LetterIcon, type Outline } from './icons.js';
 import { insideOutline,isBoxy, isRound, placePath, shapeOf, SUBPROCESS_INSET, type ShapeLook } from './outline.js';
 import { monospaceMeasurer, type Measurer } from './measure.js';
 import { joinedToText, outlineStated, type DepthStatement, type Layout, type LayoutEdge, type LayoutMark, type LayoutNode, type LineLook } from './model.js';
 import { DARK_THEME, THEMES, overlapFill, regionTint, textOnFill, themeColor, type Theme } from './themes.js';
 import { crossingPoints, planLines, traceRoute, visibleRuns, type Point, type Route } from './lines.js';
 import { patchPadding, placeLineTexts } from './linetexts.js';
-import { plain, type Line, type Run } from './text.js';
+import { plain, sameFace, type Face, type Line, type Run } from './text.js';
 import { linkLabel, linksOf, type Link } from './links.js';
 import { markdownPlain } from './markdown.js';
 
@@ -1026,7 +1026,7 @@ export function letterColors(icon: LetterIcon, theme: Theme): { fill: string; te
   return { fill, text };
 }
 
-/** One icon, scaled from its own grid onto a square of `side` at `x, y`. */
+/** One icon, fitted to a square of `side` at `x, y`. */
 function drawIcon(icon: Icon, x: number, y: number, side: number, theme: Theme): string {
   if ('letters' in icon) {
     const colors = letterColors(icon, theme);
@@ -1038,34 +1038,14 @@ function drawIcon(icon: Icon, x: number, y: number, side: number, theme: Theme):
       `  <text x="${round(x + r)}" y="${round(y + r)}" text-anchor="middle" dominant-baseline="central" font-size="${size}px" font-weight="700" fill="${colors.text}">${escapeXml(icon.letters)}</text>`,
     ].join('\n');
   }
-  if ('inner' in icon) {
-    // Its own viewBox fits it to the square, centered and in proportion.
-    // `color` is set only when the drawing does not set it, so `currentColor`
-    // means the theme's icon line unless the author said otherwise.
-    const color = /(^|\s)color=/.test(icon.attrs) ? '' : ` color="${theme.iconInk}"`;
-    return [
-      `  <svg x="${round(x)}" y="${round(y)}" width="${round(side)}" height="${round(side)}"${color} ${icon.attrs}>`,
-      icon.inner,
-      '  </svg>',
-    ].join('\n');
-  }
-  const scale = side / icon.grid;
-  const color = (tone: IconTone | undefined): string =>
-    tone === 'ink' ? theme.iconInk : tone === 'shade' ? theme.iconShade : theme.background;
-
-  const paths = icon.paths.map((path) => {
-    const fill = path.fill === undefined ? 'none' : color(path.fill);
-    const stroke =
-      path.stroke === undefined
-        ? ''
-        : ` stroke="${color(path.stroke)}" stroke-width="${ICON_STROKE}" stroke-linejoin="round"`;
-    return `    <path d="${path.d}" fill="${fill}"${stroke}/>`;
-  });
-
+  // Its own viewBox fits it to the square, centered and in proportion.
+  // `color` is set only when the drawing does not set it, so `currentColor`
+  // means the theme's icon line unless the author said otherwise.
+  const color = /(^|\s)color=/.test(icon.attrs) ? '' : ` color="${theme.iconInk}"`;
   return [
-    `  <g transform="translate(${round(x)} ${round(y)}) scale(${round(scale * 1000) / 1000})">`,
-    ...paths,
-    '  </g>',
+    `  <svg x="${round(x)}" y="${round(y)}" width="${round(side)}" height="${round(side)}"${color} ${icon.attrs}>`,
+    icon.inner,
+    '  </svg>',
   ].join('\n');
 }
 
@@ -1493,6 +1473,9 @@ function markShape(mark: Mark, color: string, background: string): string {
       return `<path d="M 0 0 L 10 5 L 0 10 z" fill="${color}"/>`;
     case 'oarrow':
       return `<path d="M 0.7 1.2 L 9.3 5 L 0.7 8.8 z" ${outline}/>`;
+    // No back and no fill, so the line runs on under it to the tip.
+    case 'vee':
+      return `<path d="M 0.7 0.9 L 9.3 5 L 0.7 9.1" fill="none" stroke="${color}" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>`;
     case 'dot':
       return `<circle cx="5" cy="5" r="4" fill="${color}"/>`;
     case 'odot':
@@ -1675,7 +1658,12 @@ function textBlock(
       // to what the `subtext:` it replaced produced.
       const colors = line.map((run) => style.ink(run, style.color));
       const sizes = line.map((run) => run.size);
-      const uniform = colors.every((color) => color === colors[0]) && sizes.every((size) => size === sizes[0]);
+      // A face goes on the element whose letters it changes, never on one
+      // that holds plain runs too: an underline can't be taken off a child.
+      const uniform =
+        colors.every((color) => color === colors[0]) &&
+        sizes.every((size) => size === sizes[0]) &&
+        line.every((run) => sameFace(run.face, line[0]!.face));
       const sizeAttr = (size: number | undefined) => (size === undefined ? '' : ` font-size="${size}px"`);
       const body = uniform
         ? escapeXml(plain(line))
@@ -1683,13 +1671,24 @@ function textBlock(
             .map((run, run_index) => {
               const fill = colors[run_index] === style.color ? '' : ` fill="${colors[run_index]}"`;
               const sized = sizeAttr(run.size);
-              return fill || sized ? `<tspan${fill}${sized}>${escapeXml(run.text)}</tspan>` : escapeXml(run.text);
+              const face = faceAttrs(run.face);
+              return fill || sized || face ? `<tspan${fill}${sized}${face}>${escapeXml(run.text)}</tspan>` : escapeXml(run.text);
             })
             .join('');
-      return `  <text x="${round(anchorX)}" y="${round(baseline)}" fill="${uniform ? colors[0] ?? style.color : style.color}"${uniform ? sizeAttr(sizes[0]) : ''} text-anchor="${style.align}">${body}</text>`;
+      return `  <text x="${round(anchorX)}" y="${round(baseline)}" fill="${uniform ? colors[0] ?? style.color : style.color}"${uniform ? sizeAttr(sizes[0]) + faceAttrs(line[0]!.face) : ''} text-anchor="${style.align}">${body}</text>`;
     })
     .filter((element) => element.length > 0)
     .join('\n');
+}
+
+/** A run's face as SVG attributes: bold, italic, underline. Nothing for a plain run. */
+function faceAttrs(face: Face | undefined): string {
+  if (face === undefined) return '';
+  return (
+    (face.bold ? ' font-weight="bold"' : '') +
+    (face.italic ? ' font-style="italic"' : '') +
+    (face.underline ? ' text-decoration="underline"' : '')
+  );
 }
 
 /**

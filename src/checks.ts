@@ -12,6 +12,7 @@ import { ARROW_MARKER_WIDTH, LINE_WIDTH, UNIT, arrowLength } from './constants.j
 import { centerOf, crossingPoints, describeEdge, faceOfNode, planSides, traceRoute, traceVisible, type Face, type Point, type Route, type SideEnds } from './lines.js';
 import { clearOf, insideOutline,sizeFor } from './outline.js';
 import { placeLineTexts, type PlacedText } from './linetexts.js';
+import { editDistance } from './icons.js';
 
 /**
  * The kinds of finding, each with whether it is on when nothing says. Named in
@@ -437,7 +438,7 @@ function markWidth(edge: LayoutEdge, which: 'from' | 'to'): number {
   const mark = edge.marks[which];
   if (mark === 'none') return thickness;
   if (mark === 'dot' || mark === 'odot') return (mark === 'dot' ? 0.8 : 0.82) * ARROW_MARKER_WIDTH * LINE_WIDTH;
-  const across = { arrow: 1, oarrow: 0.76, diamond: 0.76, odiamond: 0.62, bar: 0.9 }[mark as string] ?? 0.9;
+  const across = { arrow: 1, oarrow: 0.76, vee: 0.82, diamond: 0.76, odiamond: 0.62, bar: 0.9 }[mark as string] ?? 0.9;
   return across * ARROW_MARKER_WIDTH * thickness;
 }
 
@@ -1027,16 +1028,4 @@ export function nearMatch(word: string, words: readonly string[]): string | unde
     }
   }
   return bestDistance <= Math.max(1, Math.floor(word.length / 3)) ? best : undefined;
-}
-
-function editDistance(a: string, b: string): number {
-  let row = Array.from({ length: b.length + 1 }, (_, j) => j);
-  for (let i = 1; i <= a.length; i += 1) {
-    const next = [i];
-    for (let j = 1; j <= b.length; j += 1) {
-      next[j] = Math.min(row[j]! + 1, next[j - 1]! + 1, row[j - 1]! + (a[i - 1] === b[j - 1] ? 0 : 1));
-    }
-    row = next;
-  }
-  return row[b.length]!;
 }
