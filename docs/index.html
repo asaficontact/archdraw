@@ -97,6 +97,8 @@
   #stage svg { display: block; }
   #view g[data-name].hover { filter: drop-shadow(0 0 3px var(--accent)); }
   #view g[data-name].lit { filter: drop-shadow(0 0 2px var(--accent)) drop-shadow(0 0 6px var(--accent)); animation: lit 0.6s ease-in-out 3 alternate; }
+  /* A text a finding names lights by itself: a frame round it, glowing as a lit box does. */
+  #view rect.lit-text { fill: none; stroke: var(--accent); stroke-width: 1.5; pointer-events: none; filter: drop-shadow(0 0 2px var(--accent)) drop-shadow(0 0 6px var(--accent)); animation: lit 0.6s ease-in-out 3 alternate; }
   @keyframes lit { from { opacity: 1; } to { opacity: 0.45; } }
   #tip {
     position: absolute; pointer-events: none; display: none; z-index: 2;
@@ -300,6 +302,15 @@
     background: color-mix(in srgb, var(--ink) 7%, var(--page));
     box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45); }
   .floating[hidden] { display: none; }
+  /* What a link to a part the diagram doesn't have found instead, at the top
+     of the window under the header until it is closed or another link is
+     followed: over the picture, or over the overview of a page of several. */
+  #link-note { position: fixed; z-index: 20; top: 72px; left: 50%; transform: translateX(-50%); max-width: calc(100% - 48px); box-sizing: border-box;
+    display: flex; align-items: center; gap: 10px; padding: 5px 6px 5px 12px; font-size: 13px; border-radius: 7px;
+    border: 1px solid color-mix(in srgb, var(--rule) 55%, transparent); }
+  #link-note[hidden] { display: none; }
+  #link-note .text code { color: var(--ink); }
+  #link-note .close { padding: 0 7px; font-size: 15px; line-height: 1.3; background: transparent; }
   #check { left: 12px; bottom: 12px; padding: 5px 14px; }
   #check:hover { background: color-mix(in srgb, var(--ink) 14%, var(--page)); }
   /* The keys' strip shares the bottom left: it starts after Check. */
@@ -818,6 +829,7 @@
   </section>
   <div id="split" role="separator" aria-orientation="vertical" aria-label="Resize the source and the diagram" tabindex="0" title="Drag to resize; double-click to reset" hidden></div>
   <section id="overview" aria-label="Every diagram on this page" hidden></section>
+  <div id="link-note" class="floating" role="status" hidden><span class="text"></span><button type="button" class="close" aria-label="Close" title="Close">×</button></div>
   <div id="picture">
   <div id="canvas">
   <div id="strip" class="floating" hidden><span class="crumbs"></span><span class="hint"></span></div>
@@ -12881,15 +12893,25 @@ const CHECK_KINDS = Object.keys(CHECK_DEFAULTS);
 function isCheckKind(word) {
     return Object.hasOwn(CHECK_DEFAULTS, word);
 }
-/** One finding: the statement at fault, the kind, and what happened. */
+/** The things a finding names, as `Named`, each once. */
+function naming(layout, { nodes = [], edges = [], texts = [] }) {
+    return {
+        nodes: [...new Set(nodes.map((node) => node.name))],
+        edges: [...new Set(edges.map((edge) => layout.edges.indexOf(edge)))].filter((index) => index >= 0),
+        texts: texts.map(({ x, y, width, height }) => ({ x, y, width, height })),
+    };
+}
+/** One finding: the statement at fault, the kind, what happened, and what it names. */
 class Finding {
     kind;
     message;
     line;
-    constructor(kind, message, line) {
+    names;
+    constructor(kind, message, line, names = { nodes: [], edges: [], texts: [] }) {
         this.kind = kind;
         this.message = message;
         this.line = line;
+        this.names = names;
     }
     /** `diagram.reladraw:12: warning(node-overlap): …` — the form compilers and editors already read. */
     format(file) {
@@ -12958,7 +12980,7 @@ function findings(layout, checks) {
         if (checks['edge-no-length'])
             found.push(...edgesWithNoLength(layout, plan.routes));
         if (checks['crowded-edge-ends'])
-            found.push(...crowdedEnds(plan.sides));
+            found.push(...crowdedEnds(layout, plan.sides));
         if (checks['edge-crossings'])
             found.push(...edgeCrossings(layout, plan.routes));
         if (checks['text-overlap'])
@@ -12997,7 +13019,7 @@ function edgeNodeOverlaps(layout, routes) {
             const hint = own && edge.look.path !== 'straight'
                 ? `; say which way round, such as \`via: ${node.name} top\` or \`via: ${node.name} bottom\``
                 : '';
-            found.push(new Finding('edge-node-overlap', words + hint, edge.line));
+            found.push(new Finding('edge-node-overlap', words + hint, edge.line, naming(layout, { edges: [edge], nodes: [node] })));
         }
     }
     return dropInner(found, layout);
@@ -13224,7 +13246,7 @@ function edgesWithNoLength(layout, routes) {
         }
         if (length >= 1)
             continue;
-        found.push(new Finding('edge-no-length', `line ${describeEdge(edge)} has no length; ${edge.from.name} and ${edge.to.name} touch`, edge.line));
+        found.push(new Finding('edge-no-length', `line ${describeEdge(edge)} has no length; ${edge.from.name} and ${edge.to.name} touch`, edge.line, naming(layout, { edges: [edge], nodes: [edge.from, edge.to] })));
     }
     return found;
 }
@@ -13233,7 +13255,7 @@ function edgesWithNoLength(layout, routes) {
  * width apart, their marks run together. Reported against the last line
  * written to land there, with the room they need beside the room there is.
  */
-function crowdedEnds(sides) {
+function crowdedEnds(layout, sides) {
     const found = [];
     for (const { node, side, ends } of sides) {
         if (node.guide)
@@ -13266,7 +13288,7 @@ function crowdedEnds(sides) {
         // needing exactly its own length.
         const needs = Math.ceil((want * (drawn.length + 1)) / UNIT) * UNIT;
         found.push(new Finding('crowded-edge-ends', `${drawn.length} line ends share node ${node.name}'s ${side} side, which is ${units(length)} long; ` +
-            `spaced so their ${anyMark ? 'marks' : 'lines'} don't run together they need ${units(needs)}`, Math.max(...drawn.map((end) => end.edge.line))));
+            `spaced so their ${anyMark ? 'marks' : 'lines'} don't run together they need ${units(needs)}`, Math.max(...drawn.map((end) => end.edge.line)), naming(layout, { nodes: [node], edges: drawn.map((end) => end.edge) })));
     }
     return found;
 }
@@ -13302,7 +13324,7 @@ function edgeCrossings(layout, routes) {
             if (count === 0)
                 continue;
             const times = count === 1 ? '' : count === 2 ? ' twice' : ` ${count} times`;
-            found.push(new Finding('edge-crossings', `line ${describeEdge(later.edge)} crosses line ${describeEdge(earlier.edge)}${times}`, later.edge.line));
+            found.push(new Finding('edge-crossings', `line ${describeEdge(later.edge)} crosses line ${describeEdge(earlier.edge)}${times}`, later.edge.line, naming(layout, { edges: [later.edge, earlier.edge] })));
         }
     });
     return found;
@@ -13370,7 +13392,7 @@ function edgeOverlaps(layout, routes) {
         const down = Math.abs(longest.b.y - longest.a.y);
         const run = down < EPSILON ? 'a level run' : across < EPSILON ? 'an upright run' : 'one run';
         return new Finding('edge-overlap', `line ${describeEdge(later)} runs on line ${describeEdge(earlier)} for ${units(length)}, on ${run}; ` +
-            `say where one of them goes, or put both in a collapsed bundle if they share the way on purpose`, later.line);
+            `say where one of them goes, or put both in a collapsed bundle if they share the way on purpose`, later.line, naming(layout, { edges: [later, earlier] }));
     });
 }
 /**
@@ -13431,7 +13453,7 @@ function textOverflows(layout) {
             const wider = Math.max(0, needs.width - node.width);
             const taller = Math.max(0, needs.height - node.height);
             const more = [wider > EPSILON ? `${units(wider)} more width` : '', taller > EPSILON ? `${units(taller)} more height` : ''].filter((part) => part.length > 0);
-            found.push(new Finding('text-overflow', `the text of node ${node.name} runs past the outline of its ${outline}` + (more.length > 0 ? `; it needs ${more.join(' and ')}` : ''), node.line));
+            found.push(new Finding('text-overflow', `the text of node ${node.name} runs past the outline of its ${outline}` + (more.length > 0 ? `; it needs ${more.join(' and ')}` : ''), node.line, naming(layout, { nodes: [node] })));
             continue;
         }
         if (node.body.outline === 'flow-collate')
@@ -13456,7 +13478,7 @@ function textOverflows(layout) {
             : sides.length === 1
                 ? `the ${sides[0]} side`
                 : `the ${sides.slice(0, -1).join(', ')} and ${sides[sides.length - 1]} sides`;
-        found.push(new Finding('text-overflow', `the text of node ${node.name} runs past ${named} of its box; it needs ${needs.join(' and ')}`, node.line));
+        found.push(new Finding('text-overflow', `the text of node ${node.name} runs past ${named} of its box; it needs ${needs.join(' and ')}`, node.line, naming(layout, { nodes: [node] })));
     }
     return found;
 }
@@ -13482,7 +13504,7 @@ function textOverlaps(layout, routes) {
             items.push({ box, text: placed, words: placed.text.text, line: edge.line });
             if (placed.beside && acrossLine(traceRoute(route), placed.box)) {
                 found.push(new Finding('text-overlap', `text "${placed.text.text}" is placed ${placed.text.place.beside} edge, and its line still runs through it — ` +
-                    'the part it landed on has no room beside it; try the other side, or place it along the line with at:', edge.line));
+                    'the part it landed on has no room beside it; try the other side, or place it along the line with at:', edge.line, naming(layout, { texts: [box], edges: [edge] })));
             }
         }
     }
@@ -13503,7 +13525,7 @@ function textOverlaps(layout, routes) {
             found.push(new Finding('text-overlap', `text "${item.words}" has the line ${edge.from.name} ${edge.arrow} ${edge.to.name} drawn through it — ` +
                 (own
                     ? 'a text breaks only its own line; place it clear of the other with at: or a side such as above edge'
-                    : 'place it clear of the line, such as (below) or (above-left)'), item.line));
+                    : 'place it clear of the line, such as (below) or (above-left)'), item.line, naming(layout, { texts: [item.box], edges: [edge] })));
         }
     }
     // A box's own title, against boxes only. A box covering the title of a box
@@ -13543,7 +13565,7 @@ function textOverlaps(layout, routes) {
                 if (item.title || other.title)
                     continue;
                 const [earlier, later] = other.line <= item.line ? [other, item] : [item, other];
-                found.push(new Finding('text-overlap', `text "${later.words}" covers ${coveredPart(earlier.box, later.box)}text "${earlier.words}"; ${size(width, height)}`, later.line));
+                found.push(new Finding('text-overlap', `text "${later.words}" covers ${coveredPart(earlier.box, later.box)}text "${earlier.words}"; ${size(width, height)}`, later.line, naming(layout, { texts: [later.box, earlier.box] })));
                 continue;
             }
             const [text, node] = item.words !== undefined ? [item, other] : [other, item];
@@ -13554,7 +13576,7 @@ function textOverlaps(layout, routes) {
                 const outside = !within(text.box, { x: owner.x, y: owner.y, width: owner.width, height: owner.height });
                 if (!outside && !isWithin(node.node, owner))
                     continue;
-                found.push(new Finding('text-overlap', `node ${node.node.name} covers ${coveredPart(text.box, node.box)}${owner.name}'s title "${text.words}"; ${size(width, height)}`, node.line));
+                found.push(new Finding('text-overlap', `node ${node.node.name} covers ${coveredPart(text.box, node.box)}${owner.name}'s title "${text.words}"; ${size(width, height)}`, node.line, naming(layout, { nodes: [node.node], texts: [text.box] })));
                 continue;
             }
             if (holds(node.node, text.box)) {
@@ -13563,11 +13585,11 @@ function textOverlaps(layout, routes) {
                 const out = pokesOut(text.box, node.box);
                 if (out !== undefined) {
                     found.push(new Finding('text-overlap', `text "${text.words}" runs out of node ${node.node.name} past its ${out.sides}, by ${out.by} — ` +
-                        `give ${node.node.name} more padding:, or move the text`, text.line));
+                        `give ${node.node.name} more padding:, or move the text`, text.line, naming(layout, { texts: [text.box], nodes: [node.node] })));
                 }
                 continue;
             }
-            found.push(new Finding('text-overlap', `text "${text.words}" covers ${coveredPart(node.box, text.box)}node ${node.node.name}; ${size(width, height)}`, text.line));
+            found.push(new Finding('text-overlap', `text "${text.words}" covers ${coveredPart(node.box, text.box)}node ${node.node.name}; ${size(width, height)}`, text.line, naming(layout, { texts: [text.box], nodes: [node.node] })));
         }
         active.push(item);
     }
@@ -13669,7 +13691,7 @@ function nodeOverlaps(layout) {
     return pairs
         .filter((pair) => !inner(pair))
         .map(({ earlier, later, width, height }) => new Finding('node-overlap', `node ${later.name} covers ${coveredPart(earlier, later)}node ${earlier.name}; ${size(width, height)}` +
-        keepClear(earlier, later, width, height), later.line));
+        keepClear(earlier, later, width, height), later.line, naming(layout, { nodes: [later, earlier] })));
 }
 /**
  * For a child placed against its container's side or corner over one of its
@@ -13729,7 +13751,7 @@ function nodeOverflows(layout) {
         if (short.length === 0)
             continue;
         found.push(new Finding('node-overflow', `node ${node.name} has no room in the ${framedSides(node).join('-')} of ${parent.name}: ${short.join(', and ')} — ` +
-            `give ${parent.name} more room, or place ${node.name} against ${parent.name}'s text or its other children`, node.line));
+            `give ${parent.name} more room, or place ${node.name} against ${parent.name}'s text or its other children`, node.line, naming(layout, { nodes: [node, parent] })));
     }
     return found;
 }
@@ -23247,6 +23269,24 @@ function panZoom(view, stage, label, buttons) {
     zoomAt(factor, room.w / 2, room.h / 2);
   }
 
+  // Brings one part of the drawing to the middle of the view, given where it
+  // is now in pixels from the view's top-left corner. A diagram that opens at
+  // its own size is left as it opened, since that part is in view already;
+  // a larger one is zoomed in until the part is about half the view, but
+  // never past the drawing's own size, so what is around it still shows.
+  function focus(part) {
+    if (!svg) return;
+    var room = size();
+    var opens = Math.min(1, fitScale());
+    if (opens >= 1) return open();
+    var x = (part.x - at.x) / at.s, y = (part.y - at.y) / at.s;
+    var w = Math.max(1, part.w / at.s), h = Math.max(1, part.h / at.s);
+    var s = Math.max(opens, Math.min(1, room.w * 0.5 / w, room.h * 0.5 / h));
+    fitted = false;
+    at = { s: s, x: room.w / 2 - (x + w / 2) * s, y: room.h / 2 - (y + h / 2) * s };
+    apply();
+  }
+
   function pan(dx, dy) {
     at.x += dx;
     at.y += dy;
@@ -23381,7 +23421,7 @@ function panZoom(view, stage, label, buttons) {
     event.preventDefault();
   });
 
-  return { show: show, open: open, fit: fit, pan: pan, grab: grab, held: function () { return held; } };
+  return { show: show, open: open, fit: fit, focus: focus, pan: pan, grab: grab, held: function () { return held; } };
 }
   var zoom = panZoom(view, stage, scaleLabel, {
     out: document.getElementById('out'),
@@ -23714,19 +23754,47 @@ function panZoom(view, stage, label, buttons) {
   var lit = [];
   var chosen = null;
   function unlight() {
-    lit.forEach(function (group) { group.classList.remove('lit'); });
+    lit.forEach(function (group) {
+      if (group.classList.contains('lit-text')) group.remove();
+      else group.classList.remove('lit');
+    });
     lit = [];
     if (chosen) chosen.classList.remove('chosen');
     chosen = null;
   }
 
-  // A finding names the line of the statement at fault; what that statement
-  // drew lights up, and the view moves to it if it is out of sight.
+  // What a finding names lights up: its boxes and lines, and each text it
+  // names by itself, as a frame drawn round where the text is. A finding
+  // naming nothing lights what the statement on its line drew. The view
+  // moves to what is lit if it is out of sight.
   function light(finding, button) {
     unlight();
     chosen = button;
     button.classList.add('chosen');
-    lit = Array.from(svg.querySelectorAll('g[data-line="' + finding.line + '"]'));
+    var names = finding.names;
+    if (names && (names.nodes.length || names.edges.length || names.texts.length)) {
+      names.nodes.forEach(function (name) {
+        var group = svg.querySelector('g[data-node="' + CSS.escape(name) + '"]');
+        if (group) lit.push(group);
+      });
+      names.edges.forEach(function (index) {
+        var group = svg.querySelector('g[data-edge="' + index + '"]');
+        if (group) lit.push(group);
+      });
+      names.texts.forEach(function (box) {
+        var frame = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+        frame.setAttribute('class', 'lit-text');
+        frame.setAttribute('x', box.x - 2);
+        frame.setAttribute('y', box.y - 2);
+        frame.setAttribute('width', box.width + 4);
+        frame.setAttribute('height', box.height + 4);
+        frame.setAttribute('rx', 3);
+        svg.appendChild(frame);
+        lit.push(frame);
+      });
+    } else {
+      lit = Array.from(svg.querySelectorAll('g[data-line="' + finding.line + '"]'));
+    }
     lit.forEach(function (group) {
       group.classList.remove('lit');
       void group.getBoundingClientRect();
@@ -26266,7 +26334,7 @@ function panZoom(view, stage, label, buttons) {
       var label = entry.label || title;
       if (LIST.grid && entry.cell) label = axisLabel(LIST.grid.rows, entry.cell.row) + ' \u00b7 ' + axisLabel(LIST.grid.columns, entry.cell.column);
       return {
-        file: entry.file, line: entry.line, label: label, stated: entry.label, group: entry.group, cell: entry.cell, title: title,
+        file: entry.file, link: entry.path, line: entry.line, label: label, stated: entry.label, group: entry.group, cell: entry.cell, title: title,
         drawn: made ? made.drawn : '', data: made ? made.data : null, error: drawn ? drawn.error : null, missing: missing,
       };
     });
@@ -26474,7 +26542,7 @@ function panZoom(view, stage, label, buttons) {
         drawnItems[item.file] = { text: item.data.source, made: { data: item.data, title: item.title, drawn: item.drawn }, error: null };
       }
     });
-    specEntries = LIST.items.map(function (item) { return { file: item.file, path: item.file, label: item.stated, group: item.group, cell: item.cell, line: 0 }; });
+    specEntries = LIST.items.map(function (item) { return { file: item.file, path: item.link || item.file, label: item.stated, group: item.group, cell: item.cell, line: 0 }; });
     if (onOverview()) showFile(specKey());
     liveLine();
     followList();
@@ -26786,6 +26854,102 @@ function panZoom(view, stage, label, buttons) {
   closeOnBackdrop(keysBox);
   document.getElementById('keys-open').onclick = function () { keysBox.showModal(); };
 
+  /* ---- a link to one part ---- */
+
+  // A link names a box or a line the way the source does, after a #:
+  // page.html#server.docker opens zoomed to it, with it selected. On a page
+  // of several diagrams it names the diagram first, by its path as the page
+  // lists it, then a colon: page.html#borrow.reladraw:server.docker, or the
+  // path alone to open that diagram. A name can't hold a colon, so the last
+  // one is where the name starts. A name that isn't there is said, at the
+  // top of the picture, with the nearest one there is.
+  var linkNote = document.getElementById('link-note');
+  linkNote.querySelector('.close').onclick = function () { linkNote.hidden = true; };
+
+  function editDistance(a, b) {
+    var row = [];
+    for (var j = 0; j <= b.length; j++) row.push(j);
+    for (var i = 1; i <= a.length; i++) {
+      var last = row[0];
+      row[0] = i;
+      for (var k = 1; k <= b.length; k++) {
+        var was = row[k];
+        row[k] = Math.min(row[k] + 1, row[k - 1] + 1, last + (a[i - 1] === b[k - 1] ? 0 : 1));
+        last = was;
+      }
+    }
+    return row[b.length];
+  }
+  function nearestTo(word, names) {
+    var best = null;
+    var within = Math.max(2, Math.floor(word.length / 3)) + 1;
+    names.forEach(function (name) {
+      var apart = editDistance(word, name);
+      if (apart < within) { best = name; within = apart; }
+    });
+    return best;
+  }
+  function sayMissing(what, word, names, where) {
+    var text = linkNote.querySelector('.text');
+    text.textContent = '';
+    var near = nearestTo(word, names);
+    text.append('No ' + what, element('code', '', word), ' ' + where + '.');
+    if (near) text.append(' The nearest is ', element('code', '', near), '.');
+    // Over the middle of what shows: the picture, clear of the side panel, or the overview.
+    var under = document.getElementById(onOverview() ? 'overview' : 'view').getBoundingClientRect();
+    linkNote.style.left = under.width ? (under.left + under.width / 2) + 'px' : '';
+    linkNote.style.top = under.width ? (under.top + 12) + 'px' : '';
+    linkNote.style.maxWidth = under.width ? (under.width - 48) + 'px' : '';
+    linkNote.hidden = false;
+  }
+
+  function followLink() {
+    var asked = location.hash.slice(1);
+    try { asked = decodeURIComponent(asked); } catch (e) {}
+    linkNote.hidden = true;
+    if (!asked) return;
+    var name = asked;
+    if (LIST) {
+      var paths = LIST.items.map(function (item) { return item.link || item.file || ''; });
+      var path = asked;
+      var cut = asked.lastIndexOf(':');
+      if (paths.indexOf(asked) >= 0) name = '';
+      else if (cut >= 0) { path = asked.slice(0, cut); name = asked.slice(cut + 1); }
+      else name = '';
+      var index = paths.indexOf(path);
+      if (index < 0) {
+        if (!onOverview()) showOverview();
+        sayMissing('diagram ', path, paths, 'on this page');
+        return;
+      }
+      if (openIndex !== index) openDiagram(index);
+      if (openIndex !== index) return;
+      if (!name) { select(null); return; }
+    }
+    var target = null;
+    if (graph.nodes[name] && !graph.nodes[name].badge) target = { kind: 'node', key: name };
+    else graph.edges.forEach(function (edge, i) { if (!target && edge.name === name) target = { kind: 'edge', key: i }; });
+    if (!target) {
+      select(null);
+      if (!LIST) zoom.open();
+      var names = Object.keys(graph.nodes).filter(function (one) { return !graph.nodes[one].badge; })
+        .concat(graph.edges.map(function (edge) { return edge.name; }).filter(Boolean));
+      sayMissing('', name, names, 'in this diagram');
+      return;
+    }
+    select(target);
+    var room = view.getBoundingClientRect();
+    var box = null;
+    each(target.kind === 'node' ? nodeGroups(target.key) : edgeGroups(target.key), function (group) {
+      var r = group.getBoundingClientRect();
+      if (!r.width && !r.height) return;
+      box = box
+        ? { left: Math.min(box.left, r.left), top: Math.min(box.top, r.top), right: Math.max(box.right, r.right), bottom: Math.max(box.bottom, r.bottom) }
+        : { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
+    });
+    if (box) zoom.focus({ x: box.left - room.left, y: box.top - room.top, w: box.right - box.left, h: box.bottom - box.top });
+  }
+
   /* ---- the start ---- */
 
   if (EDIT) {
@@ -26834,6 +26998,12 @@ function panZoom(view, stage, label, buttons) {
 
   layoutSide();
   zoom.show();
+  // Only a page of a particular diagram is linked into: not the playground,
+  // whose address doesn't say which diagram it holds.
+  if (!EDIT || EDIT.kind === 'file' || EDIT.kind === 'list') {
+    followLink();
+    window.addEventListener('hashchange', followLink);
+  }
 })();
 `;
 
@@ -26965,6 +27135,7 @@ function graphOf(layout, themes) {
         const [up, down] = backwards ? [edge.to, edge.from] : [edge.from, edge.to];
         const text = edge.texts.map((one) => plainText(one.text)).filter((one) => one !== '').join(' · ');
         return {
+            ...(edge.name !== undefined ? { name: edge.name } : {}),
             up: up.name,
             down: down.name,
             label: text,
@@ -27056,7 +27227,7 @@ function dataOf({ name, source, findings, themes, flipped, guidesShown, guideCou
         flipped: flipped && packAll(flipped),
         guidesShown,
         guideCount,
-        findings: findings.map((finding) => ({ kind: finding.kind, message: finding.message, line: finding.line })),
+        findings: findings.map((finding) => ({ kind: finding.kind, message: finding.message, line: finding.line, names: finding.names })),
         graph,
     };
 }
@@ -27122,6 +27293,8 @@ const PAGE_STYLE = String.raw `
   #stage svg { display: block; }
   #view g[data-name].hover { filter: drop-shadow(0 0 3px var(--accent)); }
   #view g[data-name].lit { filter: drop-shadow(0 0 2px var(--accent)) drop-shadow(0 0 6px var(--accent)); animation: lit 0.6s ease-in-out 3 alternate; }
+  /* A text a finding names lights by itself: a frame round it, glowing as a lit box does. */
+  #view rect.lit-text { fill: none; stroke: var(--accent); stroke-width: 1.5; pointer-events: none; filter: drop-shadow(0 0 2px var(--accent)) drop-shadow(0 0 6px var(--accent)); animation: lit 0.6s ease-in-out 3 alternate; }
   @keyframes lit { from { opacity: 1; } to { opacity: 0.45; } }
   #tip {
     position: absolute; pointer-events: none; display: none; z-index: 2;
@@ -27325,6 +27498,15 @@ const PAGE_STYLE = String.raw `
     background: color-mix(in srgb, var(--ink) 7%, var(--page));
     box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45); }
   .floating[hidden] { display: none; }
+  /* What a link to a part the diagram doesn't have found instead, at the top
+     of the window under the header until it is closed or another link is
+     followed: over the picture, or over the overview of a page of several. */
+  #link-note { position: fixed; z-index: 20; top: 72px; left: 50%; transform: translateX(-50%); max-width: calc(100% - 48px); box-sizing: border-box;
+    display: flex; align-items: center; gap: 10px; padding: 5px 6px 5px 12px; font-size: 13px; border-radius: 7px;
+    border: 1px solid color-mix(in srgb, var(--rule) 55%, transparent); }
+  #link-note[hidden] { display: none; }
+  #link-note .text code { color: var(--ink); }
+  #link-note .close { padding: 0 7px; font-size: 15px; line-height: 1.3; background: transparent; }
   #check { left: 12px; bottom: 12px; padding: 5px 14px; }
   #check:hover { background: color-mix(in srgb, var(--ink) 14%, var(--page)); }
   /* The keys' strip shares the bottom left: it starts after Check. */
@@ -27713,6 +27895,7 @@ function drawListPage(title, diagrams, at = new Date(), theme = DEFAULT_THEME, e
             label: grid && one.cell ? `${axisLabel(grid.rows, one.cell.row)} · ${axisLabel(grid.columns, one.cell.column)}` : one.label ?? parts.title,
             ...(one.group !== undefined ? { group: one.group } : {}),
             ...(one.cell ? { cell: one.cell } : {}),
+            link: one.link ?? one.path ?? one.file,
             // The label as the spec states it, apart from the title it falls back to.
             ...(editing ? { file: one.path ?? one.file, ...(one.label !== undefined ? { stated: one.label } : {}) } : {}),
             title: parts.title,
@@ -27889,6 +28072,7 @@ const PAGE = `<!doctype html>
   </section>
   <div id="split" role="separator" aria-orientation="vertical" aria-label="Resize the source and the diagram" tabindex="0" title="Drag to resize; double-click to reset" hidden></div>
   <section id="overview" aria-label="Every diagram on this page" hidden></section>
+  <div id="link-note" class="floating" role="status" hidden><span class="text"></span><button type="button" class="close" aria-label="Close" title="Close">×</button></div>
   <div id="picture">
   <div id="canvas">
   <div id="strip" class="floating" hidden><span class="crumbs"></span><span class="hint"></span></div>
@@ -28263,6 +28447,24 @@ function panZoom(view, stage, label, buttons) {
     zoomAt(factor, room.w / 2, room.h / 2);
   }
 
+  // Brings one part of the drawing to the middle of the view, given where it
+  // is now in pixels from the view's top-left corner. A diagram that opens at
+  // its own size is left as it opened, since that part is in view already;
+  // a larger one is zoomed in until the part is about half the view, but
+  // never past the drawing's own size, so what is around it still shows.
+  function focus(part) {
+    if (!svg) return;
+    var room = size();
+    var opens = Math.min(1, fitScale());
+    if (opens >= 1) return open();
+    var x = (part.x - at.x) / at.s, y = (part.y - at.y) / at.s;
+    var w = Math.max(1, part.w / at.s), h = Math.max(1, part.h / at.s);
+    var s = Math.max(opens, Math.min(1, room.w * 0.5 / w, room.h * 0.5 / h));
+    fitted = false;
+    at = { s: s, x: room.w / 2 - (x + w / 2) * s, y: room.h / 2 - (y + h / 2) * s };
+    apply();
+  }
+
   function pan(dx, dy) {
     at.x += dx;
     at.y += dy;
@@ -28397,7 +28599,7 @@ function panZoom(view, stage, label, buttons) {
     event.preventDefault();
   });
 
-  return { show: show, open: open, fit: fit, pan: pan, grab: grab, held: function () { return held; } };
+  return { show: show, open: open, fit: fit, focus: focus, pan: pan, grab: grab, held: function () { return held; } };
 }
   var zoom = panZoom(view, stage, scaleLabel, {
     out: document.getElementById('out'),
@@ -28730,19 +28932,47 @@ function panZoom(view, stage, label, buttons) {
   var lit = [];
   var chosen = null;
   function unlight() {
-    lit.forEach(function (group) { group.classList.remove('lit'); });
+    lit.forEach(function (group) {
+      if (group.classList.contains('lit-text')) group.remove();
+      else group.classList.remove('lit');
+    });
     lit = [];
     if (chosen) chosen.classList.remove('chosen');
     chosen = null;
   }
 
-  // A finding names the line of the statement at fault; what that statement
-  // drew lights up, and the view moves to it if it is out of sight.
+  // What a finding names lights up: its boxes and lines, and each text it
+  // names by itself, as a frame drawn round where the text is. A finding
+  // naming nothing lights what the statement on its line drew. The view
+  // moves to what is lit if it is out of sight.
   function light(finding, button) {
     unlight();
     chosen = button;
     button.classList.add('chosen');
-    lit = Array.from(svg.querySelectorAll('g[data-line="' + finding.line + '"]'));
+    var names = finding.names;
+    if (names && (names.nodes.length || names.edges.length || names.texts.length)) {
+      names.nodes.forEach(function (name) {
+        var group = svg.querySelector('g[data-node="' + CSS.escape(name) + '"]');
+        if (group) lit.push(group);
+      });
+      names.edges.forEach(function (index) {
+        var group = svg.querySelector('g[data-edge="' + index + '"]');
+        if (group) lit.push(group);
+      });
+      names.texts.forEach(function (box) {
+        var frame = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+        frame.setAttribute('class', 'lit-text');
+        frame.setAttribute('x', box.x - 2);
+        frame.setAttribute('y', box.y - 2);
+        frame.setAttribute('width', box.width + 4);
+        frame.setAttribute('height', box.height + 4);
+        frame.setAttribute('rx', 3);
+        svg.appendChild(frame);
+        lit.push(frame);
+      });
+    } else {
+      lit = Array.from(svg.querySelectorAll('g[data-line="' + finding.line + '"]'));
+    }
     lit.forEach(function (group) {
       group.classList.remove('lit');
       void group.getBoundingClientRect();
@@ -31282,7 +31512,7 @@ function panZoom(view, stage, label, buttons) {
       var label = entry.label || title;
       if (LIST.grid && entry.cell) label = axisLabel(LIST.grid.rows, entry.cell.row) + ' \u00b7 ' + axisLabel(LIST.grid.columns, entry.cell.column);
       return {
-        file: entry.file, line: entry.line, label: label, stated: entry.label, group: entry.group, cell: entry.cell, title: title,
+        file: entry.file, link: entry.path, line: entry.line, label: label, stated: entry.label, group: entry.group, cell: entry.cell, title: title,
         drawn: made ? made.drawn : '', data: made ? made.data : null, error: drawn ? drawn.error : null, missing: missing,
       };
     });
@@ -31490,7 +31720,7 @@ function panZoom(view, stage, label, buttons) {
         drawnItems[item.file] = { text: item.data.source, made: { data: item.data, title: item.title, drawn: item.drawn }, error: null };
       }
     });
-    specEntries = LIST.items.map(function (item) { return { file: item.file, path: item.file, label: item.stated, group: item.group, cell: item.cell, line: 0 }; });
+    specEntries = LIST.items.map(function (item) { return { file: item.file, path: item.link || item.file, label: item.stated, group: item.group, cell: item.cell, line: 0 }; });
     if (onOverview()) showFile(specKey());
     liveLine();
     followList();
@@ -31802,6 +32032,102 @@ function panZoom(view, stage, label, buttons) {
   closeOnBackdrop(keysBox);
   document.getElementById('keys-open').onclick = function () { keysBox.showModal(); };
 
+  /* ---- a link to one part ---- */
+
+  // A link names a box or a line the way the source does, after a #:
+  // page.html#server.docker opens zoomed to it, with it selected. On a page
+  // of several diagrams it names the diagram first, by its path as the page
+  // lists it, then a colon: page.html#borrow.reladraw:server.docker, or the
+  // path alone to open that diagram. A name can't hold a colon, so the last
+  // one is where the name starts. A name that isn't there is said, at the
+  // top of the picture, with the nearest one there is.
+  var linkNote = document.getElementById('link-note');
+  linkNote.querySelector('.close').onclick = function () { linkNote.hidden = true; };
+
+  function editDistance(a, b) {
+    var row = [];
+    for (var j = 0; j <= b.length; j++) row.push(j);
+    for (var i = 1; i <= a.length; i++) {
+      var last = row[0];
+      row[0] = i;
+      for (var k = 1; k <= b.length; k++) {
+        var was = row[k];
+        row[k] = Math.min(row[k] + 1, row[k - 1] + 1, last + (a[i - 1] === b[k - 1] ? 0 : 1));
+        last = was;
+      }
+    }
+    return row[b.length];
+  }
+  function nearestTo(word, names) {
+    var best = null;
+    var within = Math.max(2, Math.floor(word.length / 3)) + 1;
+    names.forEach(function (name) {
+      var apart = editDistance(word, name);
+      if (apart < within) { best = name; within = apart; }
+    });
+    return best;
+  }
+  function sayMissing(what, word, names, where) {
+    var text = linkNote.querySelector('.text');
+    text.textContent = '';
+    var near = nearestTo(word, names);
+    text.append('No ' + what, element('code', '', word), ' ' + where + '.');
+    if (near) text.append(' The nearest is ', element('code', '', near), '.');
+    // Over the middle of what shows: the picture, clear of the side panel, or the overview.
+    var under = document.getElementById(onOverview() ? 'overview' : 'view').getBoundingClientRect();
+    linkNote.style.left = under.width ? (under.left + under.width / 2) + 'px' : '';
+    linkNote.style.top = under.width ? (under.top + 12) + 'px' : '';
+    linkNote.style.maxWidth = under.width ? (under.width - 48) + 'px' : '';
+    linkNote.hidden = false;
+  }
+
+  function followLink() {
+    var asked = location.hash.slice(1);
+    try { asked = decodeURIComponent(asked); } catch (e) {}
+    linkNote.hidden = true;
+    if (!asked) return;
+    var name = asked;
+    if (LIST) {
+      var paths = LIST.items.map(function (item) { return item.link || item.file || ''; });
+      var path = asked;
+      var cut = asked.lastIndexOf(':');
+      if (paths.indexOf(asked) >= 0) name = '';
+      else if (cut >= 0) { path = asked.slice(0, cut); name = asked.slice(cut + 1); }
+      else name = '';
+      var index = paths.indexOf(path);
+      if (index < 0) {
+        if (!onOverview()) showOverview();
+        sayMissing('diagram ', path, paths, 'on this page');
+        return;
+      }
+      if (openIndex !== index) openDiagram(index);
+      if (openIndex !== index) return;
+      if (!name) { select(null); return; }
+    }
+    var target = null;
+    if (graph.nodes[name] && !graph.nodes[name].badge) target = { kind: 'node', key: name };
+    else graph.edges.forEach(function (edge, i) { if (!target && edge.name === name) target = { kind: 'edge', key: i }; });
+    if (!target) {
+      select(null);
+      if (!LIST) zoom.open();
+      var names = Object.keys(graph.nodes).filter(function (one) { return !graph.nodes[one].badge; })
+        .concat(graph.edges.map(function (edge) { return edge.name; }).filter(Boolean));
+      sayMissing('', name, names, 'in this diagram');
+      return;
+    }
+    select(target);
+    var room = view.getBoundingClientRect();
+    var box = null;
+    each(target.kind === 'node' ? nodeGroups(target.key) : edgeGroups(target.key), function (group) {
+      var r = group.getBoundingClientRect();
+      if (!r.width && !r.height) return;
+      box = box
+        ? { left: Math.min(box.left, r.left), top: Math.min(box.top, r.top), right: Math.max(box.right, r.right), bottom: Math.max(box.bottom, r.bottom) }
+        : { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
+    });
+    if (box) zoom.focus({ x: box.left - room.left, y: box.top - room.top, w: box.right - box.left, h: box.bottom - box.top });
+  }
+
   /* ---- the start ---- */
 
   if (EDIT) {
@@ -31850,6 +32176,12 @@ function panZoom(view, stage, label, buttons) {
 
   layoutSide();
   zoom.show();
+  // Only a page of a particular diagram is linked into: not the playground,
+  // whose address doesn't say which diagram it holds.
+  if (!EDIT || EDIT.kind === 'file' || EDIT.kind === 'list') {
+    followLink();
+    window.addEventListener('hashchange', followLink);
+  }
 })();
 </script>
 </body>

@@ -143,6 +143,8 @@ interface LinkView {
 interface Graph {
   nodes: Record<string, GraphNode>;
   edges: {
+    /** `edge req client -> api`: its own name, which a link to it uses. */
+    name?: string;
     up: string;
     down: string;
     label: string;
@@ -228,6 +230,7 @@ function graphOf(layout: Layout, themes: Record<string, ThemeView>): Graph {
     const [up, down] = backwards ? [edge.to, edge.from] : [edge.from, edge.to];
     const text = edge.texts.map((one) => plainText(one.text)).filter((one) => one !== '').join(' · ');
     return {
+      ...(edge.name !== undefined ? { name: edge.name } : {}),
       up: up.name,
       down: down.name,
       label: text,
@@ -332,7 +335,7 @@ export function dataOf({ name, source, findings, themes, flipped, guidesShown, g
     flipped: flipped && packAll(flipped),
     guidesShown,
     guideCount,
-    findings: findings.map((finding) => ({ kind: finding.kind, message: finding.message, line: finding.line })),
+    findings: findings.map((finding) => ({ kind: finding.kind, message: finding.message, line: finding.line, names: finding.names })),
     graph,
   };
 }
