@@ -1,4 +1,4 @@
-# Syntax reference — 0.23.1
+# Syntax reference — 0.36.2
 
 What the language accepts. The changelog at the end lists what changed in each published version; 0.17.0's changes are large, and its entry has a table of every old spelling and what to write instead.
 
@@ -14,7 +14,7 @@ A file is a list of statements. Each starts at the beginning of a line, and noth
 
 ```
 node desktop1 "Desktop 1 / Linux" (inside top, align: left)
-  badge: desktop
+  badge: monitor
 node desktop1.files "shared folder"
 ```
 
@@ -38,6 +38,7 @@ An indented line with nothing to continue, at the top of the file or after a bla
 | `default` | appearance every thing of one kind wears ([Defaults](#defaults)) |
 | `diagram` | settings for the whole drawing ([The diagram](#the-diagram)) |
 | `icon` | a picture of your own ([Your own icons](#your-own-icons)) |
+| `description` | text about a box or a line, for the page's panel ([Descriptions](#descriptions)) |
 
 `box`, `link`, `note`, `deck`, `rect` and `arrow` at the start of a statement are refused by name, each quoting what to write instead.
 
@@ -46,7 +47,7 @@ An indented line with nothing to continue, at the top of the file or after a bla
 A statement is a positional head (the keyword, a name and a text) followed by attributes and placements in any order:
 
 ```
-node server "Home Server" (inside top)  left of cluster  badge: desktop
+node server "Home Server" (inside top)  left of cluster  badge: monitor
 //   ^      ^             ^             ^                ^
 //   name   text          its bracket   a placement      an attribute
 ```
@@ -71,7 +72,7 @@ A text is quoted. ` / `, a slash with whitespace on both sides, breaks the line,
 
 A node with no text shows its name, and a dotted name shows only its last part: `node server.docker` reads "docker". The name is never prettified. `""` says a node deliberately has none. A node drawn as a picture shows no text unless one is written.
 
-A `"""` string takes everything between its marks as written, quotes and line breaks included. It is accepted only for an icon's SVG.
+A `"""` string takes everything between its marks as written, quotes and line breaks included. It is accepted only for an icon's SVG and a description's text ([Descriptions](#descriptions)).
 
 ### Numbers and the file's unit
 
@@ -118,6 +119,7 @@ Every node has one body, the thing drawn where it is, named by one of two keys.
 | `trapezoid` | a box narrower at one end, a flowchart's manual operation | `taper:`, `narrow: bottom \| top` |
 | `triangle` | a triangle, a flowchart's merge (down) or extract (up) | `aim: down \| up \| left \| right` |
 | `cylinder` | a cylinder standing, or `lying` on its side, for stored data | `cap:`, `lying` |
+| `table` | a name over rows of cells: an ERD entity, a UML class, a key/value box ([A table](#a-table)) | `title:`, `headings:`, `column-styles:` |
 | `none` | no outline, fill or padding: bare text, or an invisible container | |
 
 ```
@@ -143,25 +145,15 @@ A flowchart shape geometry has no word for is named `flow-` and what it means, a
 | `flow-punched-tape` | paper tape: wavy top and bottom |
 | `flow-collate` | collate: two triangles point to point, its text on a patch where they meet |
 
-`icon:` is a picture the node is drawn *as*, with no box:
-
-| icon | means |
-|---|---|
-| `disk` | a physical drive |
-| `desktop` | a workstation |
-| `laptop` | a portable machine |
-| `package` | something stored as a whole: an archive, a bucket, a sync root |
-| `cubes` | several interchangeable units; always three, since it is the symbol for "several", not a count |
-| `cube` | one of them |
-| `database` | a store queried rather than read as files |
+`icon:` is a picture the node is drawn *as*, with no box. The pictures are [Lucide](https://lucide.dev)'s icons, named as Lucide names them and all listed at [lucide.dev/icons](https://lucide.dev/icons): `server`, `database`, `laptop`, `smartphone`, `hard-drive`, `cloud`, `package`, and a few thousand more. They are drawn in lines of the theme's icon color. `boxes` is the symbol for "several", not a count; where the number matters they are separate nodes, each `icon: box`.
 
 ```
 node dump "db dump / (app 1)"  shape: document
 node aside "Written by a nightly cron job." (wrap: 30)  shape: none  below dump (gap: tight)
-node svc  icon: cube  right of dump
+node svc  icon: box  right of dump
 ```
 
-Writing both keys is an error naming both. An unknown name is refused with the whole set, and so is a setting the shape doesn't take. A shape is named for how it looks, `diamond` and never `decision`, and no picture has two names. An icon is named for what it is: `package`, not `open-box`.
+Writing both keys is an error naming both. An unknown shape is refused with the whole set, and so is a setting the shape doesn't take. An unknown icon is refused with the nearest names, `icon: phon` asking whether you meant `phone` or `megaphone`, and the address of the full list. A shape is named for how it looks, `diamond` and never `decision`, and no picture has two names.
 
 **Size and text.** A shape grows until its text, with its padding, fits at the shape's middle, the center of its area: a diamond is twice the padded text each way, and a triangle's text sits a third of the way from its base. A stated `width:` and `height:` stretch the shape to fill them, which is how a diamond is made flatter; a text that no longer fits is drawn as it is and reported as `text-overflow`. The text-position words of a [node's text](#where-it-sits), such as `(inside bottom)`, move it off the middle. `flow-collate`'s text sits on a patch of its own fill where its two triangles meet; `(fill: none)` in the text's bracket draws it without one.
 
@@ -178,6 +170,57 @@ node spec "spec"  shape: document  corners: sharp  right of api
 ```
 
 **Bare text.** `shape: none` is how to write a note, a caption or a title over a diagram. Its text starts one step smaller than a box's, because an aside at full size reads as a statement; `(size: normal)` overrides that. Nothing bounds bare text the way a border bounds a box, so give a sentence-length one a `wrap:`.
+
+### A table
+
+`shape: table` draws its name centered in a band at the top, and its children under it as rows, left-aligned. A `|` in a row's text splits it into cells, and the cells line up in columns down the whole table. A child that holds rows of its own is a section, with a rule above it.
+
+```
+style type  text: (color: theme-muted)
+style key   text: (color: orange)
+
+node users "users"  shape: table (headings: "column | type | key", column-styles: -, type, key)
+node users.id          "id | int | PK"
+node users.email       "email | text"
+node users.created_at  "created_at | timestamp"
+
+node account "Account"  shape: table  right of users
+node account.fields
+node account.fields.owner      "- owner: String"
+node account.fields.balance    "- balance: Money"
+node account.methods
+node account.methods.deposit   "+ deposit(amount): void"
+node account.methods.balance   "+ balance(): Money"
+```
+
+Its bracket takes these settings, in any order:
+
+| setting | says |
+|---|---|
+| `title: (fill: …)` | the color of the band behind the name; otherwise the border's color, faint |
+| `headings: "a \| b"` | a first row naming the columns, split like any row, with a rule under it; muted unless `headings-style:` says otherwise |
+| `headings-style: head` | the style the headings row wears: its fill colors the row, and what it says about text reaches the headings |
+| `column-styles: -, type, key` | a style for each column's cells, in order, under the headings; `-` leaves a column as it is |
+| `column-gap: wide` | the room between columns, as any gap: `tight`, `normal`, `wide`, a number or pixels |
+| `column-widths: 9, -, -` | the least each column is, in order, in the file's unit or pixels; `-` is as wide as it holds |
+
+`fill:` colors the body, as on any box, and the rules are drawn in the border's color and thickness. A row wears its own `style:`: a fill colors the row across the table, and what the style says about text reaches its cells, under the column's. A column's style is about its cells' text, so one that says nothing about text is refused. `\|` is a bar in a cell rather than a split. A table with an empty text, `""`, has no band.
+
+**Rows are named, so a line can end at one**, meeting the table's side level with that row:
+
+```
+edge orders.user_id [erd-zero-or-many] -- [erd-one] users.id
+```
+
+**A style may carry the whole table**, its bracket included, which is how a file names what its tables are:
+
+```
+style erd_entity  shape: table (column-styles: -, type, key)
+node users "users"  style: erd_entity
+node users.id  "id | int | PK"
+```
+
+The table places and sizes its rows, so a placement, `layout:`, `width:` or `height:` on a row is refused, and so is `layout:`, `gather-children:` or `padding:` on the table. A section has no text of its own; one with a text is refused. `shape: erd`, `entity`, `record` and `class` are refused, naming `shape: table`.
 
 ### Your own icons
 
@@ -208,21 +251,21 @@ A file (`icon rack "./rack.svg"`) is found relative to the diagram's own file. O
 `badge: <icon>` makes a picture part of the node's label: the whole text, however many lines, with the picture beside it, placed as one unit.
 
 ```
-node drive "External HD"  badge: disk
+node drive "External HD"  badge: hard-drive
 ```
 
 It is shorthand for a child joined to the text ([Joined to the text](#joined-to-the-text)), and this is what it stands for:
 
 ```
 node drive "External HD"
-node drive.badge  icon: disk  1 right of drive text  join-with: drive text
+node drive.badge  icon: hard-drive  1 right of drive text  join-with: drive text
 ```
 
-The text keeps its own position words, so `node d1 "Desktop 1 / Linux" (inside top, align: left)  badge: desktop` puts the label, picture and all, in the top-left corner. On a box with nothing else in it the label is centered; on a box with children it takes the title's place and the children go under it. The picture is two lines of text tall and can be named like any child (`below drive.badge`, `edge a -> drive.badge`). Declaring `drive.badge` yourself beside a `badge:` is an error naming both ways out. Only a box can wear one.
+The text keeps its own position words, so `node d1 "Desktop 1 / Linux" (inside top, align: left)  badge: monitor` puts the label, picture and all, in the top-left corner. On a box with nothing else in it the label is centered; on a box with children it takes the title's place and the children go under it. The picture is two lines of text tall and can be named like any child (`below drive.badge`, `edge a -> drive.badge`). Declaring `drive.badge` yourself beside a `badge:` is an error naming both ways out. Only a box can wear one.
 
-With an empty text, `node flag "" badge: disk`, the node is exactly the picture and its padding, since an empty text takes no room.
+With an empty text, `node flag "" badge: hard-drive`, the node is exactly the picture and its padding, since an empty text takes no room.
 
-**A picture that is a thing of its own is a child**, placed like any other: `node drive.mark  icon: disk  1 right of drive text` beside the text. Placed against the text without `join-with:`, it is not part of the label: the text stays where it would be without it, and the box grows to hold both. In the corner of a box its other children size, `node laptop.mark  icon: laptop  inside laptop top-right  stays above laptop.photos` ([Against its own parent](#against-its-own-parent)). A corner of a box with nothing in it but its text is on the text.
+**A picture that is a thing of its own is a child**, placed like any other: `node drive.mark  icon: hard-drive  1 right of drive text` beside the text. Placed against the text without `join-with:`, it is not part of the label: the text stays where it would be without it, and the box grows to hold both. In the corner of a box its other children size, `node laptop.mark  icon: laptop  inside laptop top-right  stays above laptop.photos` ([Against its own parent](#against-its-own-parent)). A corner of a box with nothing in it but its text is on the text.
 
 ### Padding
 
@@ -258,14 +301,14 @@ node notes "notes"  below resolver (gap: tight)  shape: none
 
 ### Several targets at once
 
-A placement may name several targets, joined by `and` or commas: `right of a, b and c`. It places against the box bounding them all, a region nobody had to declare. A lone direction centers on that region, which is how one row is offset against another:
+A placement may name several targets, joined by `and` or commas: `right of a, b and c`. It places against the box bounding them all, a region nobody had to declare. A distance and a direction after the `and` or comma start another placement instead: `right of a and 2 above c top` is `right of a  2 above c top`. To place against a point and a box together, name the point first: `point p  2 above c top-center`, then `right of a and p`. A lone direction centers on that region, which is how one row is offset against another:
 
 ```
-node a  icon: cube
-node b  right of a (gap: tight)  icon: cube
-node c  right of b (gap: tight)  icon: cube
-node d  below a and b (gap: tight)  icon: cube
-node e  below b and c (gap: tight)  icon: cube
+node a  icon: box
+node b  right of a (gap: tight)  icon: box
+node c  right of b (gap: tight)  icon: box
+node d  below a and b (gap: tight)  icon: box
+node e  below b and c (gap: tight)  icon: box
 ```
 
 A comma promises another target, so `right of a, gap: tight` is refused, naming the comma.
@@ -291,7 +334,7 @@ A fraction of the way across a box is written fraction first: `top even with 3/4
 
 `center 12 right of a center` puts the two centers exactly 12 apart, the even steps of a timeline whose boxes differ in width. `top 3 below a bottom` is the same for edges. The direction means what it always means, so with nothing else said the box also sits level with `a`'s center. A placement naming parts must give its distance: `center right of a center` is refused ("say how far").
 
-Two distances, one per axis, are accepted in any placement: `3 below and 2 right of a`, or `top-left 3 below and 2 right of a bottom-right`.
+Two distances, one per axis, are accepted in any placement: `3 below and 2 right of a`, or `top-left 3 below and 2 right of a bottom-right`. A `left` or `right` that comes first may keep its `of`: `2 right of and 3 below a` is `2 right and 3 below a`.
 
 **How far along the side it faces.** `right of server 3/4 down` puts the box the usual gap right of `server`, its middle level with a spot three quarters of the way down `server`'s right side. `down` and `up` run along a left or right side, `across` along a top or bottom one. A word that doesn't run along the side the direction faces is refused, listing the words that do.
 
@@ -423,7 +466,7 @@ node db   "DB"   below api
 region trust "trust boundary" (inside top, align: left)  web top-left to db bottom-right  padding: 1
 ```
 
-Both start one step smaller than a box's text, as bare text does, and take `color:`, `size:`, `wrap:`, `align:` and `reads: up` or `down`.
+Both start one step smaller than a box's text, as bare text does, and take `color:`, `size:`, `weight:`, `italic:`, `underline:`, `wrap:`, `align:` and `reads: up` or `down`.
 
 ## Containers
 
@@ -548,7 +591,7 @@ A box may name one child as its heading, `heading: d1.head`, followed by the pos
 ```
 node d1  heading: d1.head (inside top, align: left)  layout: column
 node d1.head ""  shape: none  layout: row (gap: tight)
-node d1.head.icon  icon: desktop
+node d1.head.icon  icon: monitor
 node d1.head.name  "Desktop 1" (size: normal)  shape: none
 node d1.files "shared folder"
 ```
@@ -561,7 +604,7 @@ The heading child places nothing itself and isn't the anchor. Refused by name: a
 
 ```
 node tall "Top"  height: 8
-node tall.disk  icon: disk  1 right of tall text  top even with tall text  join-with: tall text
+node tall.disk  icon: hard-drive  1 right of tall text  top even with tall text  join-with: tall text
 ```
 
 A unit that includes a box's text is placed by the text's position words: on a leaf it is centered as a pair, on a container it takes the title's place. Joins chain. In a container whose title its side words place and which has an unplaced child, a child placed only against the text, or against what is joined to it, is joined without saying so: `node d1.nw "3"  right of d1 text  even with d1 text` goes with the title. The box then holds two groups nothing relates, each fully stated; if they land on each other, that is reported as an overlap. `a` must be something one of the node's placements is against, and must be its own container's text or a sibling. A node joined to the text may be placed only against the text and what is joined to it. A box whose every child is joined to its text draws as a leaf. `badge:` is the short form.
@@ -635,11 +678,20 @@ node aside "Written nightly." (size: small, wrap: 30)  shape: none
 |---|---|
 | `color` | a color or a theme color |
 | `size` | `small`, `normal` or `large`; a multiple of normal (`1.2`); or pixels (`16px`) |
+| `weight` | `bold` or `normal` |
+| `italic` | `on` or `off` |
+| `underline` | `on` or `off` |
 | `wrap` | a count of characters to fold at, on top of ` / ` |
 | `align` | how the text's own lines range: `left`, `center`, `right`, or where along a side for a title (below) |
 | `fill` | on a `flow-collate` only, the patch behind its text: a color, or `none` |
 
 `small` is 21/25 of normal and `large` the same step the other way. The names are preferred: bundled into a style, a size says *why* one text is smaller. `wrap:` is a character count, not a distance: it is how a text is made narrow and tall to sit beside something.
+
+Bold, italic and underlined text take no more room than plain text, so like a color they never move anything.
+
+```
+node shape "Shape" (italic: on)  shape: table
+```
 
 A style has no text of its own, so it hangs the bracket off a key: `style aside  text: (size: small, color: theme-muted)`. On a node or an edge, `text:` is refused: the bracket goes after the text.
 
@@ -684,14 +736,20 @@ node rack.b "web-2"
 
 ### Markup
 
-A stretch of text can borrow a style's look:
+A stretch of text can borrow a style's text color, size, weight, italic and underline:
 
 ```
-style dim  text: (color: theme-muted)
+style dim  text: (color: theme-muted, size: small)
 node files "shared folder / [dim]synced[/dim]"
+
+style static  text: (underline: on)
+node order "Order"  shape: table
+node order.make "[static]create() : Order[/static]"
 ```
 
-The opener names a style, never a color, so the marked words borrow a meaning the file already has. A name no style answers to is refused, and so is a style that says nothing about text. The closer repeats the name, so a mismatched close is refused by name. Marks don't nest, and a mark may cross a line break. A bare `[` is an error; write `\[` for a literal one.
+The opener names a style, never a color, so the marked words borrow a meaning the file already has. A name no style answers to is refused, and so is a style that says none of those five. A marked stretch takes what its style says over what its text says, so `italic: off` in a style sets words upright inside an italic text.
+
+**A line is as tall as its largest text.** A line that is all small is spaced as a small line, so the box is shorter. A small stretch mid-line, `"3 [dim]files[/dim] waiting"`, sits on the same baseline as the words around it, and the line keeps the normal spacing. With `wrap:`, a small character counts as less than a whole one, by the ratio of the two sizes. The closer repeats the name, so a mismatched close is refused by name. Marks don't nest, and a mark may cross a line break. A bare `[` is an error; write `\[` for a literal one.
 
 ## Lines
 
@@ -714,14 +772,19 @@ The arrow is a mark, a shaft, a mark. The shaft is `-` or `--`, and either mark 
 |---|---|---|
 | `arrow` | a filled arrowhead | `>` on the right, `<` on the left |
 | `oarrow` | an outlined arrowhead | `\|>` on the right, `<\|` on the left |
+| `vee` | an open arrowhead: two strokes, no back | |
 | `dot` | a filled circle | `*` |
 | `odot` | an outlined circle | `o` |
 | `diamond` | a filled diamond | |
 | `odiamond` | an outlined diamond | |
 | `bar` | a stroke across the line | `\|` |
+| `erd-one` | exactly one: two bars | |
+| `erd-zero-or-one` | zero or one: a circle and a bar | |
+| `erd-one-or-many` | one or many: a bar and a crow's foot | |
+| `erd-zero-or-many` | zero or many: a circle and a crow's foot | |
 | `none` | nothing | |
 
-The `o` prefix means outlined. `o-->`, `odot--arrow`, `(odot)--(arrow)` and `[odot] -- [arrow]` are one picture. A mark must touch the shaft or be bracketed, since `edge a -- dot b` reads like a line to a node named `dot`.
+The `o` prefix means outlined. The `erd-` marks are crow's-foot notation for a database diagram, each a pair of marks, the most it can be nearest the box and the least just inside it: `edge users [erd-one] -- [erd-zero-or-many] orders`. `o-->`, `odot--arrow`, `(odot)--(arrow)` and `[odot] -- [arrow]` are one picture. A mark must touch the shaft or be bracketed, since `edge a -- dot b` reads like a line to a node named `dot`.
 
 `from-mark:` and `to-mark:` say the same one end at a time, which is how a style carries marks. **An end with nothing written is open, not empty**: a style may fill it, and `none` says "nothing here, whatever the style says". **A mark written in the arrow is final**: the line's own `to-mark:` may repeat it but not contradict it.
 
@@ -974,11 +1037,19 @@ A line may carry several texts, one after another, each with its own bracket. **
 
 **Beside the line:** `(right of edge)`, `(left of edge)`, `(above edge)`, `(below edge)` move the text out the stated way until it is clear of the part of the line it landed on.
 
+How far it moves can be said in front:
+
+- `(at: 4/5, 1 above edge)`: one unit up from where it would sit on the line. If that is short of clear, the text still crosses the line and hides it there.
+- `(at: 4/5, 1/2 clear above edge)`: half of the move that would clear the line. Any fraction or number works, `3/4 clear` or `1.5 clear`.
+- `(at: 4/5, clear above edge)`: all the way clear, the same as `above edge`.
+
+A distance is a number, `0.5 above edge`; `1/2 above edge` is refused, naming both forms. `edge-gap:` beside a distance is refused as said twice.
+
 **Lined up with a box on one axis:** `(left even with a right)` puts the left edge of the patch behind the text at `a`'s right side, and leaves its height where it would otherwise sit; `(x even with mid1)` centers the text across on `mid1`. Any `even with` a box takes works, one per axis, and the other axis comes from the line. On a level stretch it slides the text along the line; on an upright one, it moves the text off the line sideways. With a relation that already says the same axis, such as `right of edge`, it is refused. Separate it from the bracket's next item with a comma.
 
 **Which way it reads:** `reads: up` and `reads: down` turn it a quarter turn; `reads: along` takes the line's angle where it sits, never upside down.
 
-`gap:` is the distance from the box for `at: start`, `at: end` and the box relations; `edge-gap:` the distance off the line for a text beside it. Each defaults to half a unit, written in the text's own bracket.
+`gap:` is the distance from the box for `at: start`, `at: end` and the box relations; `edge-gap:` the distance past clear for a text beside it, and part of the move that `1/2 clear` takes a fraction of. Each defaults to half a unit, written in the text's own bracket.
 
 ```
 node a
@@ -1010,7 +1081,7 @@ guide node column ""  below a  width: 10  height: 20
 
 **A guide does everything its kind does except draw.** It places things, holds children, is placed against, and shapes the lines through it. A `guide node` container's children are drawn; only its box and title aren't. That gives a reserved empty space, a column to align against, or a group with no outline.
 
-Guides are shown by whoever renders the file, not by the file: `--guides` on the command line, the Guides box in the playground. A file that explains its own construction, such as a tutorial, may say `diagram  guides: show`. Shown guides are dashed, in the theme's secondary color, and unfilled. Their look changes per kind with `default guide node`, `default guide edge`, `default guide point` and `default guide region`; a bare `default guide` is refused, listing the four.
+Guides are shown by whoever renders the file, not by the file: `--guides` on the command line, the Guides switch in Settings on the page and in the playground. A file that explains its own construction, such as a tutorial, may say `diagram  guides: show`. Shown guides are dashed, in the theme's secondary color, and unfilled. Their look changes per kind with `default guide node`, `default guide edge`, `default guide point` and `default guide region`; a bare `default guide` is refused, listing the four.
 
 A container styled with no border is different: the same picture with guides hidden, but showing guides never reveals it. A guide box draws nothing, so it is left out of the overlap and overflow findings.
 
@@ -1052,7 +1123,7 @@ node nas "NAS"  right of mirror
 edge mirror -> nas  style: backup
 ```
 
-A style is a named bundle of appearance, worn with `style:`. Color carries meaning through the style's name rather than being written per thing. A style takes `fill`, `border`, `line`, `text`, `badge`, `icon`, `shape`, `from-mark`, `to-mark`, `padding`, `corners` and a region's `opacity`, and a title's position inside `text: (…)`: `style zone  text: (outside top, align: left)`. It never says where a thing goes, so it can't carry a placement, a `gap:`, a `depth:`, or a line's `from:` or `to:`, and it can't carry a `url:` or a deck's `cards:`.
+A style is a named bundle of appearance, worn with `style:`. Color carries meaning through the style's name rather than being written per thing. A style takes `fill`, `border`, `line`, `text`, `badge`, `icon`, `shape`, `from-mark`, `to-mark`, `padding`, `corners` and a region's `opacity`, a title's position inside `text: (…)` (`style zone  text: (outside top, align: left)`), and how a box arranges what it holds and how big it is: `layout:`, `gather-children:`, `width:`, `height:` and their limits. It never places a thing against something else or adds one, so it can't carry a placement, a `gap:`, a `depth:`, or a line's `from:` or `to:`, nor `heading:` or `join-with:`, which name one node's own child; and it can't carry a `url:`, a `description:` or a deck's `cards:`.
 
 - **A style may span kinds.** It gives each thing only the keys that thing has, so the style above gives nodes their border and lines their color.
 - **A style must give a thing at least one key it has.** A style that dresses a thing in nothing is on the wrong thing.
@@ -1118,7 +1189,7 @@ A default is a style every thing of one kind wears without naming it: `node`, `l
 
 A container inside another container is filled a shade further from the page than the one it sits in, so the two read as two backdrops. An invisible container (`shape: none`) doesn't count, and a stated `fill:` wins as always.
 
-A default takes the words a style does and may wear a style of its own (`default edge  style: quiet`), laid beneath its own words. It is strict about kind, since it names its kind: `default edge  fill: red` is refused, pointing to `line:`. `icon:` is a leaf's alone. A default carries no `url:`. Each kind is written once, and `default leaf node` is refused, naming `default leaf`.
+A default takes the words a style does and may wear a style of its own (`default edge  style: quiet`), laid beneath its own words. It is strict about kind, since it names its kind: `default edge  fill: red` is refused, pointing to `line:`. `icon:` is a leaf's alone. A default carries no `url:` or `description:`. Each kind is written once, and `default leaf node` is refused, naming `default leaf`.
 
 ### The diagram
 
@@ -1154,7 +1225,71 @@ node api "Orders API"
 - **`icon:`** is its badge. Quoted, it is letters in a small circle, `icon: "GH"`, whose colors go in a bracket after it, `(fill: #24292f, text: white)`; left out, they are the theme's. Unquoted, it is a picture: a built-in icon, or one declared with `icon <name>` ([Your own icons](#your-own-icons)), which keeps its own colors. With no `icon:`, the badge is the first letter of the name.
 - **In an SVG**, a click follows the first link, and the browser's tooltip lists them all. **On a page** made with `--page`, a click selects the thing and the panel beside the drawing lists its links; a link is followed from there ([A page for looking at a diagram](#a-page-for-looking-at-a-diagram)).
 
-The same address twice in one `url:` is refused.
+The same address twice in one `url:` is refused, and so is a `javascript:`, `vbscript:` or `data:` address, since clicking it would run what it carries. Any other address is accepted, an app's own included, such as `vscode://file/…`.
+
+A link can be declared once, with its name and badge, and used by name. A quoted value after `url:` is an address and an unquoted one is a declared link, and the two mix in one list in the order written:
+
+```
+url orders-docs  "https://docs.example.com/orders/v2/reference" (name: "Docs", icon: "D" (fill: #3a6ea5, text: white))
+url orders-code  "https://github.com/example/orders/tree/main/services/api" (name: "Code")
+
+node api "Orders API"  url: orders-docs  orders-code
+node worker "Worker"   url: orders-docs  "https://example.com/runbooks/worker" (name: "Runbook")
+```
+
+A declaration may list several links, each a quoted address or another declared name, and a use gives all of them in order:
+
+```
+url orders-links  orders-docs  orders-code  "https://wiki.example.com/orders" (name: "Wiki")
+
+node api "Orders API"  url: orders-links
+```
+
+A declared link's name and badge are its own, so a bracket after its name in a `url:` is refused; to show it differently, declare another. A declaration may come before or after its use. Refused, each with a message: a name used but never declared, a name declared twice, a declaration that reaches itself through its own list, and a name that starts a placement, such as `below`, since a placement may follow a `url:` on the same statement.
+
+### Descriptions
+
+A box or a line can carry a description: text a reader asks for, shown in the panel when it is selected on a page made with `--page`, and never drawn. It can be written three ways.
+
+On the thing's own statement, quoted:
+
+```
+node proxy "Proxy"  description: "Forwards each request by its path."
+```
+
+At a distance, for things already named, so a long text doesn't crowd the diagram's statements:
+
+```
+node proxy "Proxy"
+node orders "Orders"  right of proxy
+edge to-orders proxy -> orders
+
+description for orders and to-orders """
+Owns the order records.
+
+- `/orders` lands here
+- see [the docs](https://example.com/orders)
+"""
+```
+
+Or named, for any box or line to take by that name:
+
+```
+description replica """
+One of three identical replicas behind the proxy.
+"""
+
+node r1 "Replica 1"  description: replica
+node r2 "Replica 2"  description: replica  below r1
+```
+
+`description:` takes the text quoted, or a description's name unquoted, as `icon:` takes letters quoted and a picture's name bare. `description for` names boxes and named lines, separated by commas or `and`; a name that is neither is refused. A long text goes between `"""` marks, where line breaks are kept and the indentation every line shares is taken off.
+
+The text is Markdown, in part: paragraphs, lists (`-`, `*` or `1.`), `**bold**`, `*italic*` or `_italic_`, `` `code` `` and links, `[text](https://…)`. Anything else shows as written. A link may go to any address but a `javascript:`, `vbscript:` or `data:` one, which is refused, as it is in a `url:`.
+
+**In an SVG**, the description is the thing's hover text, with the marks taken out and each link's address after its text. Writing one never moves anything in the drawing.
+
+A thing has one description: two on one statement, or one there and another from `description for`, are refused. So is a name declared twice. A style and a default carry none.
 
 ## Errors and findings
 
@@ -1164,7 +1299,7 @@ An **error** means the file can't be drawn: an unknown key, two placements on on
 |---|---|---|
 | `text-overlap` | a text on another text, on a line it doesn't belong to, or on a node it doesn't belong to; a text running out past the border of the container it sits in; a node over its container's title | on |
 | `text-overflow` | a text running out of a box whose stated size is too small for it | on |
-| `edge-node-overlap` | a line across a node that isn't one of its ends, or through its own ends | on |
+| `edge-node-overlap` | a line across a node that isn't one of its ends, or through its own ends; or lying along a node's drawn border, where the border hides it | on |
 | `edge-overlap` | two lines on one run for a stretch, however short; a collapsed bundle's bus, and lines from one statement such as `edge a -> b, c`, shared on purpose, are not reported | on |
 | `crowded-edge-ends` | several line ends bunched on a side too short to space them: two ends' marks would touch, or, where neither has a mark, the lines come within a third of a unit | on |
 | `node-overlap` | two nodes on one spot that no layout, `inside`, `on` or `overlap: allow` accounts for; `inside hub top-right` accounts for covering `hub`, not `hub`'s other children, and a box that draws nothing (no fill, border or text) can't be covered | on |
@@ -1182,7 +1317,7 @@ The file and line of the statement at fault, `warning` in a fixed spot, the kind
 
 Kinds are turned on or off by name, in the file or on the command line: `diagram  checks: (edge-crossings: on, crowded-edge-ends: off)`, or `--checks "edge-crossings: on"`. A kind not mentioned keeps its default. A deliberate overlap is stated on the thing itself (`overlap: allow`), not turned off for the whole file.
 
-In the playground, where you are looking at the picture, checks run only when you press Check. The findings are listed under the diagram, apart from errors, and clicking one selects its line.
+On a page written by `render --page`, the findings are listed in the side panel. On a page that edits, the playground and `serve`'s page, nothing is checked until **Check** (or `c`) is pressed, unless **Check as I type** is on in the Settings menu; an edit after a check dims the findings rather than clearing them. While the source is shown, they appear in a band under the picture, the first three of them, with **View all** to open the side panel; × closes the band until the next check. An error that stops the diagram drawing heads the list in the side panel. Clicking a finding lights every box, line and text it names, and, with the source shown, selects its line.
 
 ## The command line
 
@@ -1203,7 +1338,11 @@ reladraw check diagram.reladraw
 | `--no-checks` | print no findings; errors still print |
 | `-v`, `--version` | print the version |
 
-`reladraw install-skill` installs the agent skill that came with this version of reladraw, by running `npx skills add` on it with `--copy`. What follows it goes to `skills`: `-g` to install for every project, `-a claude-code` for one agent.
+`reladraw serve diagram.reladraw` opens a page for the diagram that redraws whenever the file changes and can edit and save it, `reladraw serve` with no file opens the playground on this machine, and `reladraw note` describes a change made to a served file; see [A page that follows its file](#a-page-that-follows-its-file).
+
+`render --page`, `check` and `serve` also take a page spec, a folder, or several diagrams, and make one page of them all; see [A page of several diagrams](#a-page-of-several-diagrams).
+
+`reladraw install-skill` installs the agent skill that came with this version of reladraw, for every project, by running `npx skills add` on it with `--copy`. `--claude` installs it in `~/.claude/skills`, `--agents` in `~/.agents/skills` (Codex and others), and both may be given; with neither, it asks, or, with no terminal to ask in, refuses and names them. For any other agent it prints the `skills` command to run.
 
 The output is a standalone SVG: every picture is drawn into it as path data, never from a font or a linked file. A web page can draw a diagram in place with `<reladraw-diagram>`; see "In a web page" in the README.
 
@@ -1213,11 +1352,112 @@ The output is a standalone SVG: every picture is drawn into it as path data, nev
 reladraw render arch.reladraw --page
 ```
 
-`--page` writes `arch.html`: one self-contained file, for opening in a browser, attaching or committing, that needs nothing running and fetches nothing. The page is in the diagram's own colors, so a dark diagram doesn't sit on a white page, and it is headed with `diagram title:`, or the file's name when there is none. Under the title it says which file it was drawn from and when, such as "drawn from arch.reladraw, 2026-11-05 14:32": the page is a snapshot of the file, and is behind it once the file is edited, until it is rendered again. Drag to pan; scroll, pinch or double-click to zoom; Fit shows the whole diagram and 100% returns it to its own scale. The zoom is always shown, with "Fit" beside it while the whole diagram is in view. There is a full-screen button. The Save menu saves the page itself, as it was written rather than at its current zoom; the `.reladraw` source it was drawn from; or the picture as an SVG or a PNG, as `render` would draw it; or copies the SVG. Each is named after the source file: `arch.html`, `arch.reladraw`, `arch.svg`, `arch.png`. In Chrome and Edge it asks where to save; other browsers put the file with their downloads. The findings are listed beside it in a panel that folds away, and clicking one lights up what its line drew. A box's or a line's name shows under the pointer.
+`--page` writes `arch.html`: one self-contained file, for opening in a browser, attaching or committing, that needs nothing running and fetches nothing. The page is in the diagram's own colors, so a dark diagram doesn't sit on a white page, and it is headed with `diagram title:`, or the file's name when there is none. Under the title it says which file it was drawn from and when, such as "drawn from arch.reladraw, 2026-11-05 14:32": the page is a snapshot of the file, and is behind it once the file is edited, until it is rendered again. Drag to pan, or press `g` to grab the diagram and pan it with the arrow keys or `h` `j` `k` `l` (Shift for bigger steps, `g` or Escape to let go); scroll, pinch or double-click to zoom; Fit shows the whole diagram and 100% returns it to its own scale. The zoom is always shown, with "Fit" beside it while the whole diagram is in view. There is a full-screen button. The Export menu saves the page itself, as it was written rather than at its current zoom; the `.reladraw` source it was drawn from; or the picture as an SVG or a PNG, as `render` would draw it; or copies the SVG. Each is named after the source file: `arch.html`, `arch.reladraw`, `arch.svg`, `arch.png`. In Chrome and Edge it asks where to save; other browsers put the file with their downloads. The findings are listed beside it, and clicking one lights up what it names. A box's or a line's name shows under the pointer.
 
-**A click on a box or a line selects it**, and never follows a link. The selection is amber; what feeds it is green and what it feeds is red, the lines dashed and moving the way they run; the rest dims. A line runs from the end without an arrowhead when only one end has one, and otherwise from the end written first. The panel beside the drawing names the selection and lists its links, each with its badge, and the boxes it comes from and goes to; a link opens in a new tab, and a box selects it. One line out lights by default, and the panel's button lights everything upstream and downstream. A box with links underlines its text under the pointer. A click on the background or Escape clears the selection.
+**The Settings menu** holds the page's settings, each row a switch that says on or off. **Theme** opens a list of themes, and draws the diagram in the one picked, as `--theme` would, keeping the view and the selection; a page or text color the file states holds in every theme. It starts on "Diagram's theme", the one the file names (or dark), which follows the file when it is rendered again. A theme picked by name is the reader's: it holds on every reladraw page in that browser, whatever the file says, until "Diagram's theme" is picked again. **Side panel** shows or hides the panel beside the drawing, which then stays hidden whatever is selected. **Auto-hide panel** shows it only while something is selected or the findings are open, and the findings start folded. Both are remembered by the browser for every page. **Findings**, with their count, open or fold the findings in the panel. **Guides**, with their count, draws the [guides](#guides) as `--guides` does; it starts as the file or `--guides` says, and a change lasts for that page only. Save SVG, PNG and Copy SVG take the theme and the guides as shown.
 
-Keys: `+` and `-` zoom, `0` fits, `1` is actual size, `f` is full screen, Escape clears the selection.
+**From the keyboard**, `m` reaches the bar: it is ringed, each control shows its letter, and a strip under it names where the keys are and which keys work there. `s` opens Settings, `x` opens Export, `h` opens Help, and `f` goes full screen. In a menu a row's letter does what the row does, and the menu stays open, so several can be changed in turn: in Settings, `t` theme, `p` side panel, `a` auto-hide, `f` findings and `g` guides; in Export, `p` this page, `r` the source, `s` SVG, `n` PNG and `c` Copy SVG; in Help, `k` the keyboard shortcuts, every key the page answers to on one sheet, and `r` the syntax reference. The arrow keys and Enter work too. In the theme list the arrows draw the diagram in each theme as they reach it, and Enter keeps the one reached. Backspace steps back one level at a time: from the theme list to Settings, from a menu to the bar, from the bar to the diagram, and then lets go of a grab, a lit finding and the selection in turn. Escape goes straight back to the plain diagram from anywhere: every menu closes, a theme tried and not kept is dropped, and a grab, a lit finding and the selection are all cleared. With the menus closed, `p` shows or hides the side panel and `f` goes full screen; `+` `-` `0` `1` zoom at every level.
+
+**A click on a box or a line selects it**, and never follows a link. The selection is amber; what feeds it is green and what it feeds is red, the lines dashed and moving the way they run; the rest dims. A line runs from the end without an arrowhead when only one end has one, and otherwise from the end written first. The panel beside the drawing names the selection and lists its links, each with its badge, and the boxes it comes from and goes to; a link opens in a new tab, and a box selects it. One line out lights by default, and the panel's button lights everything upstream and downstream. Its description, if it has one, comes last ([Descriptions](#descriptions)). A box with links underlines its text under the pointer. A click on the background, Escape or Backspace clears the selection.
+
+**A link to one box or line** names it as the source does, after a `#`: `arch.html#server.docker` opens the page zoomed to that box with it selected, and `arch.html#one` does the same for the line named `one` (`edge one dumps.db1 -> cluster.hub`). A diagram small enough to show at its own size opens as usual, with the box or line selected. A name the diagram doesn't have selects nothing and shows the whole diagram, with a note at the top saying so and naming the nearest name it does have. The same link works on a page that `reladraw serve` shows. On a page of several diagrams, the link names the diagram first ([below](#a-page-of-several-diagrams)).
+
+**Selecting from the keyboard**: `s` puts a letter on every box and line, and typing a letter selects that thing. Things in view get the one-letter labels; past 26, the rest take two letters. `/` starts a filter that narrows what gets a letter, live as it is typed: a plain word matches a box's or a line's text, `is:node`, `is:edge` and `is:container` match a kind, and `style:synced` matches what wears that style. Words combine, so `/is:edge rclone` letters only the lines whose text says rclone. Enter ends the filter and the letters pick again, or selects the match at once when there is only one. With something selected, `n` letters what is one line away (from a box, its lines and the boxes at their other ends; from a line, its two ends), `i` letters the boxes inside the selected box and the box it sits in, and `l` letters its links, which a letter opens in a new tab: on the side panel's rows when the panel is shown, and in a small list beside the selection when it is hidden. Backspace steps back a letter, then out of the filter, then out; Escape clears everything. A picked thing out of view is brought into it.
+
+Keys: `+` and `-` zoom, `0` fits, `1` is actual size, `f` is full screen, `p` shows or hides the side panel, `s` and `/` select, `n` `i` `l` step from the selection, Escape clears the selection.
+
+### A page that follows its file
+
+```
+reladraw serve arch.reladraw
+```
+
+`serve` opens the same page in the browser, served from this machine and tied to the file: whenever the file changes on disk, whoever changed it, the page draws it again, keeping the view, the theme and the selection. Under the title it says the page is live, and when the file was last read or changed. A file that stops drawing keeps the last picture that drew, with the error at the head of the findings, and draws again as soon as the file does.
+
+The **Edit | View** switch beside the title (or `e`) shows the source beside the picture, colored as in the playground, and the picture redraws as you type. The **Help** menu in the bar holds, beside the keyboard shortcuts and the syntax reference, the **Language cheatsheet** (or `?`), the language on one screen: a card per topic, each example colored as in the editor beside what it does, with a filter that keeps the rows holding every word typed. While the source is shown, the side panel stays out of the way unless something is selected, the source has an error, or the findings are opened from Settings. The divider between them can be dragged. **Save** (or ⌘S, Ctrl+S) writes the file, and nothing else does; a dot beside the file's name means there is text the file doesn't have. **Format** lays the source out as `reladraw format` would, with the nearest `.reladraw-format`.
+
+If the file changes on disk while the editor holds unsaved text, the text stays, and a strip says the file changed, by whom when that is known, with **Load it** to replace the text with the file's and **Keep mine** to carry on. Saving over a change made since you started editing asks first.
+
+**Versions** (or `o` from the bar) lists the file's versions since the server started, newest first: each one saved from the page, each change on disk, and each change an agent described with `reladraw note`, with its note. Picking one puts it in the editor as unsaved text, to save if you want it back. They are kept only while the server runs.
+
+One server serves the folder it was started in, and only `.reladraw` files inside it, to this machine only. Serving another file from that folder opens its page on the server already running and returns at once. Ctrl-C stops the server, and an open page then says so; it follows the file again when a server is started in the same folder. `--no-open` prints the page's address instead of opening it.
+
+**Export ▾ ▸ This page** saves the diagram as `reladraw render --page` would write it: a page to send, not one tied to the file.
+
+```
+reladraw serve
+```
+
+With no file, `serve` opens the playground, served from this machine: the source shown, with a **File** menu holding Examples…, Open… and Save…, and the format settings, with your text kept in the browser. Its first Save asks for a path inside the folder, such as `docs/flow.reladraw`, and asks before replacing a file already there. From then on the page is tied to that file, as if `serve` had been given it.
+
+```
+reladraw note arch.reladraw "moved the cache under the API"
+```
+
+`note` describes the change just made to a served file, for its Versions list, which shows it as an agent's. It reaches every server on the machine whose folder holds the file, wherever it is run from, so a file open on two pages is noted on both. With no server showing the file, it notes nothing, says so, and succeeds.
+
+### A page of several diagrams
+
+```
+reladraw render --page library.reladraw-page
+reladraw serve library.reladraw-page
+```
+
+A page spec lists diagrams for one page, which opens on an overview of them all and opens each from there. It is a file of its own, ending `.reladraw-page`, written like a diagram: a keyword first, then `key: value` settings, with `//` comments.
+
+```
+// the library's diagrams, in the order they're picked
+page  title: "Neighborhood library"  kind: list  theme: nord
+
+diagram borrow.reladraw  "Borrow"
+diagram return.reladraw  "Return"
+
+group "Holds"
+diagram hold.reladraw   "Place a hold"
+diagram renew.reladraw  "Renew"
+```
+
+- **`page`** comes once, with the page's settings: `kind:`, which is required, and `title:` and `theme:`, which are optional. The kinds are `list` and `grid` (below); `versions`, `steps` and `drill-down` are refused as not built yet. The title heads the page, and defaults to the spec's file name. The theme colors the overview, and defaults to `dark`. A diagram opened from the overview keeps its own colors.
+- **`diagram`** lists one diagram: its path from the spec's folder, quoted when it has a space, and then, optionally, a quoted label. The overview and the drop-down pick a diagram by its label, or by its title when it has none. The page lists the diagrams in the spec's order, and a path listed twice is refused.
+- **`group "…"`** starts a group, whose diagrams are the ones listed after it, up to the next `group`. The overview puts each group in a box headed by its name, and diagrams listed before the first group go in a box headed "Ungrouped". A group may have no diagrams yet; two groups with the same name are refused, and groups don't nest.
+
+```
+// each feature from three sides
+page  title: "Neighborhood library"  kind: grid  rows: "Feature"  columns: "Perspective"
+
+row    borrow  "Borrow"
+row    return  "Return"
+column desk    "At the desk"
+column code    "In the code"
+column deps    "Depends on"
+
+diagram borrow.desk  borrow/desk.reladraw
+diagram borrow.code  borrow/code.reladraw
+diagram borrow.deps  borrow/deps.reladraw
+diagram return.desk  return/desk.reladraw
+diagram return.code  return/code.reladraw
+```
+
+**A grid** puts its diagrams in rows and columns, such as several features each seen from the same few sides. `row` and `column` each name one row or column and give its quoted label, which heads it on the page; the name has no dot in it. In a grid, `diagram` names its cell first, row then column with a dot between (`borrow.desk`), and then the diagram's path. A cell has no label of its own: its row's and its column's name it. A cell may have no diagram, as `return.deps` above. `rows:` and `columns:` on `page` say what the rows and the columns are, and are optional. A cell naming a row or a column that isn't stated, a cell or a file given twice, two rows or two columns with the same name, a grid with no rows, no columns or no diagrams, and `group` in a grid are refused; so are `row`, `column`, `rows:` and `columns:` in a list.
+
+A long `page` line may be broken over several lines, as a diagram's statements may. `reladraw format` lays a spec out too, lining up neighboring `diagram` lines in columns, and neighboring `row` and `column` lines; `.reladraw-format`'s settings are for diagrams and don't apply to it. An unknown keyword or key, a key written twice, or a missing `page`, `kind:` or diagram is an error naming the line.
+
+```
+reladraw render --page diagrams/
+reladraw render --page borrow.reladraw return.reladraw -o lending.html
+```
+
+A plain list needs no spec. A folder makes a page of the `.reladraw` files directly inside it, sorted by name and titled with the folder's name, written beside the folder as `diagrams.html`. Several files make one page in the order given, and `render` needs `-o` to name it. `render --page` of a spec writes the page beside the spec under its name, `library.html`. Without `--page`, `render` refuses all three, since they make a page, not an SVG. A spec or a folder goes on its own, not among other inputs. `check` takes the same inputs and prints each diagram's findings under its own path.
+
+**The page** opens on the overview: each diagram drawn small on a card under its label, in the page's theme. A click on a card opens that diagram, on the same page as `--page` writes for one diagram. The title then reads with a ← before it, and a click on it goes back to the overview. A drop-down beside the title switches between the diagrams. For eight diagrams or fewer it shows each one's drawing, and for more it lists the labels in columns, groups flowing down them under their names. From the keyboard, `o` goes back to the overview and `]` and `[` open the next and the previous diagram. `m` then `d` opens the drop-down, whose rows are lettered in the spec's order, and a row's letter opens it. On the overview, `s` puts the same letters on the cards.
+
+A link opens the page on one diagram by its path as the page lists it, after a `#`: as the spec writes it, the file's name for a folder, or the path as given for several files. `library.html#borrow.reladraw` opens that diagram, and a colon and a name after the path select a box or a line in it, as on a page of one: `library.html#borrow.reladraw:desk`. A path the page doesn't list opens the overview, with a note naming the nearest path it does list.
+
+A grid's overview is a table: the columns' labels across the top, the rows' labels down the left, what each is in the corner, and each cell a drawing with no label, a cell with no diagram drawn as a dashed outline. With a diagram open, the drop-down's button names its row and its column, "Borrow · In the code", and opens the same table, the open diagram's row and column tinted. Up to 25 cells it shows each one's drawing; past that, plain cells under the labels. In it the arrow keys move to the nearest cell with a diagram in that direction, and Enter opens it, so "the same side of another feature" is `m` `d`, an arrow and Enter. `]` and `[` and the letters go in reading order, along each row and then on to the next, passing over empty cells.
+
+**Served**, the page follows the spec and every diagram on it: a diagram redraws on its card and when open as soon as its file changes, and a change to the spec relabels, reorders, regroups or drops the cards. A diagram that stops drawing says why on its card and opens to show the error. A diagram the spec names that isn't there is listed over the cards with its line, and the rest still draw. A folder served is followed too, so a diagram added to it gets a card and one taken out goes.
+
+Edit follows the view. On the overview it shows the spec, and the cards redraw from it as you type, before it is saved. With a diagram open, it shows that diagram's source. Each file keeps its own unsaved text, Versions and Save, and a ● on a card and on its drop-down row marks a file with text not saved. Served from a folder or from several files, Edit on the overview shows the spec they imply; its first Save asks where to write it as a `.reladraw-page`, with each diagram's path written from the spec's folder, and the page then follows that spec.
 
 ### Formatting
 
@@ -1232,7 +1472,7 @@ reladraw format --init
 
 Inside a clause, spacing comes out as these pages write it, whatever was typed: one space after a key's colon and between words, none just inside a bracket, and a comma against the word before it, so `line:( corners:rounded , path:square )` becomes `line: (corners: rounded, path: square)`.
 
-Only whitespace changes, and the order of clauses when `clause-order` asks: every word is copied as it was written, and the result is checked to draw exactly what the original did. A file that doesn't parse is reported and left alone, and the other files still run. `--check` changes nothing, prints each file that would change, and fails if there is one, for a pre-commit hook or CI. A shell expands `*.reladraw` into the files; folders aren't searched.
+Only whitespace changes, and the order of clauses when `clause-order` asks: every word is copied as it was written, and the result is checked to draw exactly what the original did. A file that doesn't parse is reported and left alone, and the other files still run. `--check` changes nothing, prints each file that would change, and fails if there is one, for a pre-commit hook or CI. A shell expands `*.reladraw` into the files; folders aren't searched. A `.reladraw-page` given to `format` is laid out as a page spec ([A page of several diagrams](#a-page-of-several-diagrams)).
 
 `-` in place of the files reads the diagram from standard input and prints it formatted, touching no file. That is how an editor formats a buffer, saved or not: Vim's `:%!reladraw format -`, or the command a format-on-save package runs. Its settings come from the nearest `.reladraw-format` to the current folder.
 
@@ -1248,6 +1488,7 @@ clause-gap: 2
 |---|---|
 | `wrap-at` | `off`, or a number of characters: past it, a statement wraps onto as few lines as fit |
 | `clause-per-line-at` | `off`, a number of characters, or `always`: past it, every clause gets its own line |
+| `setting-per-line-at` | `off`, a number of characters (`60`), a number of settings (`3 settings`), or both (`60 or 3 settings`): a bracket of two or more settings on a line past the length, or holding that many, opens one setting to a line |
 | `first-line` | `text` (keyword, name and texts), `name`: where a broken statement's first line ends |
 | `clause-order` | `as-written`, or a list of kinds: `placement`, and keys by name, such as `style, placement, fill` |
 | `columns` | `aligned`, `off` |
@@ -1261,13 +1502,26 @@ clause-gap: 2
 
 An unknown setting, one written twice, or a value it doesn't take is an error naming it.
 
-**Breaking a long statement.** With both at a number, a statement up to `wrap-at` stays on one line, one up to `clause-per-line-at` wraps, and a longer one goes one clause to a line. Its length is measured as it would be printed, lined up with its neighbors, so a short statement pushed past the width by a long neighbor's columns breaks too; its first line still lines up with theirs. A statement that can't break, such as a node's name and text with nothing after them, is left as it is, even when its columns carry it past the width. A break falls only between clauses, never inside one or inside a bracket, so a clause longer than the width stands alone on its line, past it. A statement broken by hand is broken again by these rules, or joined when they leave it short enough; one kept on its lines for a comment among them is left as it is. A comment at the end of a broken statement follows its last line.
+**Breaking a long statement.** With both at a number, a statement up to `wrap-at` stays on one line, one up to `clause-per-line-at` wraps, and a longer one goes one clause to a line. Its length is measured as it would be printed, lined up with its neighbors, so a short statement pushed past the width by a long neighbor's columns breaks too; its first line still lines up with theirs. A statement that can't break, such as a node's name and text with nothing after them, is left as it is, even when its columns carry it past the width. A break falls only between clauses, never inside one, so a clause longer than the width stands alone on its line, past it, unless `setting-per-line-at` opens its bracket. A statement broken by hand is broken again by these rules, or joined when they leave it short enough; one kept on its lines for a comment among them is left as it is. A comment at the end of a broken statement follows its last line.
 
 ```
 // wrap-at: 60
 node  confirm  "Confirm"
     below accept (gap: tight)  left of accept (gap: wide)
     style: plain
+```
+
+**Opening a bracket.** `setting-per-line-at` puts each setting of a long or full bracket on its own line, further in, and its `)` on the line after them. It measures each line as laid out, so after `clause-per-line-at` it looks at each clause's line alone. A bracket on one line is written with a comma between its settings.
+
+```
+// clause-per-line-at: always
+// setting-per-line-at: 60 or 3 settings
+style  table
+    shape: table (
+        headings: "Field | Type"
+        column-styles: -, dim
+        column-gap: 3
+    )
 ```
 
 **Ordering clauses.** `clause-order` lists the kinds of clause in the order they are written: `placement` for every relation, and a key by its name (`style`, `fill`, `via`). Kinds it leaves out follow, in the order written, and clauses of one kind keep theirs. A node's or edge's texts never move, since the language takes them only straight after the name; `text` in the list means a style's `text:` key. A clause never moves where moving it would change what the statement says.
@@ -1290,6 +1544,7 @@ Every attribute, and what takes one. A node's kind is what its body is: a box (`
 | `gather-children` | ✓ | | ✓ | | where the children sit in spare room |
 | `heading` | ✓ | | ✓ | | the child that is the title |
 | `join-with` | ✓ | ✓ | ✓ | | the thing this moves with |
+| `description` | ✓ | ✓ | ✓ | ✓ | text for the page's panel ([Descriptions](#descriptions)) |
 | `padding` | ✓ | | ✓ | | room inside the edge |
 | `padding-top`, `-right`, `-bottom`, `-left` | ✓ | | ✓ | | one side's room, over `padding` |
 | `width`, `height`, `min-…`, `max-…` | ✓ | | ✓ | | a stated size |
@@ -1338,6 +1593,136 @@ Designed and absent from the code.
 
 Pre-1.0, so the minor number is where a breaking change goes. Every removal is refused by name with the replacement quoted, rather than dropped in silence: an older file stops with an error saying what to write instead.
 
+**0.36.2**
+
+- A line lying along a box's border is reported as `edge-node-overlap`, since the border hides it: a straight line from the top of one box to the top of another level with it used to run along both tops with nothing said. It is still drawn as written; for a line along its own box the finding suggests `line: (path: square)` or `line: (path: curved)`. A box with no border drawn (`shape: none`, `border: none`, an icon) isn't counted. (#32)
+
+**0.36.1**
+
+- On the `--page` page and in the playground, a grabbed diagram (`g`) is marked by a thin blue frame and a quiet hint instead of a thick accent border and a solid label.
+- On the `--page` page and in the playground, dragging the diagram to pan it no longer selects its text. (#31)
+
+**0.36.0**
+
+- **A link may not be `javascript:`, `vbscript:` or `data:`**, on a box, a line, a `url` declaration or in a description; each is refused, naming the scheme, since clicking one runs what it carries. Every other address is accepted, so a description can now link to an app, such as `vscode://` or `obsidian://`, where it used to take only `https:`, `http:`, `mailto:` and paths. (#30)
+- `reladraw serve` answers an address it can't decode, such as `/50%off`, with 400 Bad Request and a message saying so, instead of 500. (#30)
+
+**0.35.0**
+
+- **A link to one box or line**: `arch.html#server.docker` opens the `--page` page, or a page `reladraw serve` shows, zoomed to that box with it selected, and a line's own name works the same way. On a page of several diagrams the diagram's path comes first, `library.html#borrow.reladraw:desk`, or alone to open that diagram. A name or path that isn't there is said in a note at the top, with the nearest one there is.
+- **Clicking a finding lights everything it names**, not just what its statement drew: "node over covers node ware" lights both boxes, a line crossing a box lights the line and the box, and a crowded side lights the box and every line ending there. A text the finding names lights by itself, framed where it is drawn, rather than as the box or line it belongs to.
+
+**0.34.0**
+
+- **Bold, italic and underlined text.** A text's bracket takes `weight: bold`, `italic: on` and `underline: on`, a style carries them as `text: (…)`, and marked words take them from their style, so `[static]create()[/static]` can be underlined, as UML draws a static member. None of them moves anything. `bold:`, `font-weight:`, `font-style:` and `text-decoration:` are refused, naming the setting to write.
+- **An open arrowhead, `vee`**: two strokes with no back and no fill, as UML draws an asynchronous message, a transition or a dependency, where `oarrow` would read as inheritance. Written as a word, `a --vee b` or `to-mark: vee`.
+- A text with an escaped spaced slash, `"retry \/ backoff"`, is sized as the one line it is drawn as. It used to be sized as if the slash broke the line, so the text ran out past both sides of its box, and a line's text out past its background.
+
+**0.33.1**
+
+- An icon name that isn't Lucide's is answered with icons Lucide files under that word, too: `icon: mobile` suggests `smartphone` and `tablet`, and `icon: hard-disk` suggests `hard-drive`.
+
+**0.33.0**
+
+- **The icons are Lucide's.** `icon:`, `badge:` and a link's badge take any of [Lucide](https://lucide.dev)'s few thousand icons by its name, such as `server`, `smartphone` or `cloud`, all listed at [lucide.dev/icons](https://lucide.dev/icons). There used to be seven, drawn for reladraw. `laptop`, `package` and `database` keep their names with Lucide's pictures; `disk`, `desktop`, `cubes` and `cube` are refused, naming `hard-drive`, `monitor`, `boxes` and `box`. A name that isn't an icon is refused with the nearest ones. Icons are now drawn in lines with no shading, so a diagram with icons looks lighter, though nothing moves.
+
+**0.32.1**
+
+- `reladraw note` reaches every server whose folder holds the file, wherever it is run from. It used to reach only a server for exactly the folder it was run in, so a note run from a subfolder, or for a file served from a folder above, said nothing was noted.
+- A file that isn't there is named as missing. `reladraw serve` and `reladraw note` used to say a missing `notes.txt` wasn't a `.reladraw` file, and `render` and `check` printed the system's raw `ENOENT` error; each now says there is no file or folder by that name.
+
+**0.32.0**
+
+- **A table.** `shape: table` draws a name over rows, for an ERD entity, a UML class or a key/value box: its children are the rows, `|` splits a row into cells that line up down the table, and a child holding rows of its own is a section under a rule. Its bracket takes `title: (fill: …)`, `headings: "…"`, `headings-style:`, `column-styles:`, `column-gap:` and `column-widths:`, a style may carry all of it, and a line can end at a row. Drawing one used to take a column layout, a gather and a left alignment on the box and two settings on every row. See [A table](#a-table).
+- **Crow's-foot marks.** `erd-one`, `erd-zero-or-one`, `erd-one-or-many` and `erd-zero-or-many` draw a database diagram's cardinality at a line's end: `edge users [erd-one] -- [erd-zero-or-many] orders`.
+- **`reladraw format` can open a long bracket**, one setting to a line, with `setting-per-line-at:` set to a length, a number of settings, or both. A bracket on one line is now written with a comma between its settings, which the language leaves optional. See [Formatting](#formatting).
+- The reference now says a style may carry `layout:`, `gather-children:` and sizes, which it always could; it never places a thing against another.
+
+**0.31.2**
+
+- A diagram with nothing in it draws as an empty picture the size of its margins. It used to be written with a width and height of `-Infinity`, which browsers refused, and a page of a folder with no diagrams in it filled the console with errors.
+- `reladraw serve` in a second folder, while another server already used the first port, said it was serving on that first port and opened the other server's page, which said the file wasn't there. It now names, and opens, the port it is actually on.
+
+**0.31.1**
+
+- On a page with a source, Check sits at the bottom left of the picture instead of the top left, out of the way of the drawing.
+
+**0.31.0**
+
+- **A page of several diagrams.** A page spec, a file ending `.reladraw-page`, lists diagrams with a label each, optionally under `group "…"` headings, and `reladraw render --page` of it writes one page that opens on an overview of them all, drawn small, with a drop-down to switch between them. A folder, or several files, make the same page without a spec. The page has its own `theme:`, and `o`, `[`, `]`, `m` `d` and `s` reach the diagrams from the keyboard. `reladraw serve` takes the same inputs and follows the spec and every diagram on it; Edit shows the spec on the overview and the open diagram's source otherwise, and the spec a folder implies can be saved as a file. `check` and `format` take a spec too. See [A page of several diagrams](#a-page-of-several-diagrams).
+- **A grid of diagrams.** `kind: grid` in a page spec names its rows and columns with `row` and `column`, and puts each diagram in a cell, `diagram borrow.desk borrow/desk.reladraw`. The overview is a table under the rows' and columns' labels, a cell may be empty, and the drop-down is the same table, where the arrow keys move from cell to cell. Served, it follows the spec and its diagrams as a list does.
+- **Help is in the page's bar**, beside Settings, on every page and in Edit and View alike, and `m` `h` reaches it. It holds the language cheatsheet where there is a source, a new sheet of every keyboard shortcut, and the syntax reference. It used to be in the source's bar, so it was gone whenever the source was hidden, and no page listed its keys.
+- Selected bare text takes the selection's color instead of glowing round every letter, which made it hard to read.
+
+**0.30.1**
+
+- Selecting something whose statement runs over several lines marks every line of it in the source, not just the first.
+
+**0.30.0**
+
+- **Selecting a box or a line with the source open marks the line that states it**, scrolled into view, while the keyboard stays with the picture.
+- **`serve`'s page has Format settings**, read from the nearest `.reladraw-format`. Its Save writes them back to that file, keeping its comments, or makes one beside the diagram when there is none in the served folder.
+- **Hovering on the page shows only the name** of what is under the pointer; a description or a list of links is in the side panel. The SVG itself still carries them as hover text.
+- **The side panel can be made wider or narrower** by dragging its left edge, or with the arrows once it has the focus; a double-click puts it back. The width is kept in the browser.
+- **The strip that `s`, `m` and the other keys bring up floats over the foot of the picture**, so it no longer moves the drawing down.
+- `reladraw serve` for a folder already served says plainly that it used the server already running and that nothing else needs starting.
+
+**0.29.0**
+
+- **The playground and `serve`'s page check only when Check is pressed**, as the playground did before 0.28.0, with **Check as I type** in Settings to check on every redraw. While the source is shown, the findings appear in a band under the picture, with View all to open the side panel. See [Errors and findings](#errors-and-findings).
+- **Edit is now an Edit | View switch** beside the title, and the side panel stays out of the way while the source is shown.
+- **The View menu is now Settings**, opened by `s` from the bar.
+- **The picture's controls float over it**: Check at its top left, and the zoom at its bottom right. The page's bar keeps Export, Settings and Full screen. Fit leaves room above and below for them.
+- **The cheatsheet opens as a large window**, from the source's Help menu or `?`: a card per topic, examples in the editor's colors, and a filter. Help also links the syntax reference.
+- The hosted playground's bar is one line: its name, with GitHub's mark linking to the repository.
+- **In the playground, Examples, Open… and Save… are in a File menu** in the source's bar. A page tied to a file keeps its Save button.
+- The source's buttons wrap onto a second row when the source is narrow, instead of running under the picture.
+
+**0.28.0**
+
+- **`reladraw serve` opens a page that follows its file.** The page redraws whenever the file changes on disk, edits it beside the picture, and writes it on Save or ⌘S. Unsaved text is never replaced by a change on disk without asking, and a Versions menu keeps the file's recent versions, saved from the page, changed on disk, or described by an agent with **`reladraw note`**. One server serves a folder. See [A page that follows its file](#a-page-that-follows-its-file).
+- **`reladraw serve` with no file opens the playground** on this machine; its first Save names a file in the folder, and the page then follows that file.
+- **The playground is the page.** It gains selection, the side panel, View and the keys. The Guides box and the theme picker are now in View, and the theme picked there no longer writes a `diagram theme:` line into the source. Check is gone: the findings are in the side panel and redone as you type. Examples, Open…, Save…, Format settings, the cheatsheet and the text kept in your browser are as they were.
+- **The page's Save menu is now Export**, opened by `x` from the bar, so that Save can mean writing the file on a served page. On a page with an editor, Export's This page saves a snapshot, as `render --page` writes it.
+
+**0.27.0**
+
+- **The `--page` page selects from the keyboard.** `s` puts a letter on every box and line and a letter selects it; `/` filters what gets a letter by text, `is:node`, `is:edge`, `is:container` or `style:`; with something selected, `n` letters what is one line away, `i` what is inside it and the box it sits in, and `l` its links. See [A page for looking at a diagram](#a-page-for-looking-at-a-diagram).
+- **The `--page` page has a View menu**, and its bar keeps only the zoom, Full screen, Save and View. The theme, the side panel, auto-hide and the findings moved into View, each a switch that says on or off, and View gained **Guides**, which draws the diagram's guides as `--guides` does. **`m` reaches the menus from the keyboard**: each control shows its letter, a strip names where the keys are, Backspace steps back one level and Escape goes straight back to the plain diagram, clearing the selection too. In the theme list the arrow keys try each theme on the diagram, and Enter keeps one. See [A page for looking at a diagram](#a-page-for-looking-at-a-diagram).
+
+**0.26.1**
+
+- `h` `j` `k` `l` now pan only while the diagram is grabbed with `g`, as the arrow keys do, on the `--page` page and in the playground. In 0.26.0 they panned without a grab.
+
+**0.26.0**
+
+- **The arrow keys pan a diagram**, on the `--page` page and in the playground. Press `g` to grab the diagram: a border and a hint show it is held, the arrows pan it a step at a time, and Shift makes the steps bigger. `g` again or Escape lets go, and the arrows go back to whatever else uses them. Clicking into a text field lets go too. `h` `j` `k` `l` pan the same way without a grab.
+- **The `--page` page has a theme picker**, which draws the diagram in any theme without moving anything, and Save SVG and PNG save the theme shown. It starts on the diagram's own theme, which follows the file; a theme the reader picks holds on every page in that browser until they pick the diagram's theme again.
+- **The `--page` page's side panel can be hidden**, with the Panel button or `p`, or set to Auto-hide, showing only while something is selected or the findings are open. A long description now fills the panel's height instead of scrolling in the top part of it. Closing the findings clears the highlight a finding lit.
+- The agent skill now leaves out `diagram theme:` unless the user asks for a theme.
+
+**0.25.1**
+
+- The agent skill now says that a distance and a direction after `and` start a second placement, and how to name a point to use as a target. No change to what the tool accepts or draws.
+
+**0.25.0**
+
+- **A link can be declared once and used by name**: `url orders-docs "https://…" (name: "Docs", icon: "D")`, then `url: orders-docs`, so long addresses stay out of the statements that link to them. A declaration may list several links, declared names among them, and a `url:` mixes names and quoted addresses. See [Destinations](#destinations).
+
+- **Marked text takes its style's size**: with `style dim  text: (size: small)`, `"Some Node / [dim]something[/dim]"` draws the second line small, and a line that is all small is spaced as one. Markup used to take only a style's color, and a style with only a size was refused as saying nothing about text. See [Markup](#markup).
+
+- **`2 right of and 3 below a`** is accepted, the same as `2 right and 3 below a`. It used to be refused with a message that took `and` for the name of a box.
+
+- **A distance and a direction after `and` or a comma start a second placement**: `node b  right of a and 2 above c top` puts `b` right of `a`, with its bottom 2 above `c`'s top. It used to take `2 above c top` as a point added to the targets, so `b` was placed right of the region covering `a` and that point, with no warning, and the second half looked ignored. To get that reading, name the point first: `point p  2 above c top-center`, then `node b  right of a and p`.
+
+- **A box or a line can have a description**, shown in the panel when it is selected on a `--page` page, and as hover text in an SVG. It is written on the thing, `description: "Forwards each request by its path."`; at a distance, `description for orders and to-orders """…"""`; or named, `description replica """…"""`, and taken with `description: replica`. The text is a small part of Markdown: paragraphs, lists, bold, italic, code and links.
+
+- **A line's text can rise a stated amount off its line, or part of the way clear.** `above edge` and its kin always moved a text all the way clear, which on a slanted line can be well away from it. `(1 above edge)` now raises it one unit from its spot on the line, still crossing the line if that is short of clear, and `(1/2 clear above edge)` moves it half the way. `(1 above edge)` used to be refused, pointing to `edge-gap:`.
+
+**0.24.0**
+
+- **`reladraw install-skill` installs for Claude Code, the `~/.agents` folder, or both, and asks which.** It used to pass everything on to `skills`, which, given no agent, put a copy in the folder of every agent it knows, more than fifty of them, and in the current project unless `-g` was written. It now always installs for every project, in the places `--claude` and `--agents` name; `-a` and the other `skills` options are refused with the `skills` command that does the same, and `-g` is still accepted.
+
 **0.23.1**
 
 - **`reladraw format` no longer fails on a comment between a placement and its bracket**, such as `right of a`, then `// why wide`, then `(gap: wide)` on lines of their own. It stopped with "Cannot read properties of undefined"; it now keeps the comment where it was. Reported in #22.
@@ -1376,7 +1761,7 @@ Pre-1.0, so the minor number is where a breaking change goes. Every removal is r
 
 - **`stays above`, `stays below`, `stays left of` and `stays right of`** keep a child placed in its box's corner clear of the other children: `node laptop.mark  icon: laptop  inside laptop top-right  stays above laptop.photos`. The laptop stays in the corner, and the box makes room. See [Against its own parent](#against-its-own-parent).
 - **Breaking: a corner and a sibling saying the same axis are refused.** `node c.j "j"  inside c top-right  right of c.k` used to be centered between the two, neither in the corner nor beside `c.k`, straddling the box's edge. The error offers `right of c.k  inside c top` to sit beside `c.k`, and `stays right of c.k` to keep the corner. The same goes for `inside c top-right  above c.k` up and down.
-- **A new finding, `node-overflow`**: a child placed in its box's corner or against its side that the box has no room for there, such as `node drive.mark  icon: disk  inside drive top-right` on a box one line tall. It used to run out of the box with nothing said.
+- **A new finding, `node-overflow`**: a child placed in its box's corner or against its side that the box has no room for there, such as `node drive.mark  icon: hard-drive  inside drive top-right` on a box one line tall. It used to run out of the box with nothing said.
 - **A child in its box's corner that covers one of the box's other children is reported** as `node-overlap`, with the `stays` that would keep it clear. Being placed `inside` a box used to excuse it from covering anything in that box, not only the box.
 - **A child beside a sibling and against its parent's top stays inside the parent.** `node c.j "j"  right of c.k  inside c top` used to be drawn wholly outside `c`, with nothing reported. Being against the parent's top only measures its height from the finished box; across, the box holds it like any other child.
 - **Breaking: a hex color without its `#` is refused.** `fill: 444444` used to be passed to the viewer as is, which drew nothing. The error says to write `#444444`.
@@ -1629,7 +2014,7 @@ No syntax changes, and no file that worked is refused. Lines move: every line th
 **0.3.0** — the vocabulary, reworked in one breaking version so there is one migration rather than five.
 
 - `box` is `node` and `link` is `edge`. The string on either is its *text*; "label" is not a word the language has.
-- A node's **body** is `shape: rectangle | document | none` or `icon: <name>`, and writing both is an error naming both. `note` is gone — a note is `node … shape: none`. `shape: instance` is gone — the icon is `cube`, and a node drawn as one is `icon: cube`.
+- A node's **body** is `shape: rectangle | document | none` or `icon: <name>`, and writing both is an error naming both. `note` is gone — a note is `node … shape: none`. `shape: instance` is gone — the icon is `cube`, and a node drawn as one is `icon: box`.
 - A node drawn as a picture and given no text of its own shows none. A node with a body still falls back to its name.
 - The decoration icon is `badge:`, which freed `icon:` for the body. It is a shorthand for a child placed beside the text, so a container's badge now sits beside its title rather than in the far corner. It is refused on a picture and on a `shape: none` node, where it used to draw nothing.
 - A placement may target a *part* of a node — its text, a side or one of nine named points — with `inside`, `outside` and `on` reading a direction off it.
