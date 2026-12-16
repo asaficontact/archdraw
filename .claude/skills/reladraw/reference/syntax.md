@@ -1,4 +1,4 @@
-# Syntax reference — 0.37.0
+# Syntax reference — 0.38.0
 
 What the language accepts. The changelog at the end lists what changed in each published version; 0.17.0's changes are large, and its entry has a table of every old spelling and what to write instead.
 
@@ -527,7 +527,7 @@ The layout's bracket takes:
 | `align-children:` | how the children line up with each other: in a column `left`, `center` (the default) or `right`; in a row `top`, `center` or `bottom`; in a venn, the two sets, `top`, `center` or `bottom` |
 | `centers: 5 apart` | space the children by their centers, not their facing sides: the even ticks of a timeline |
 
-`centers:` beside `gap:` is refused as said twice. `layout:` on a node with no children is refused. The bare `align:` in a layout is refused, naming `align-children:` and `gather-children:`, so `align:` means one thing everywhere: where along a side.
+A deck's bracket takes only `step:`, `step-up:` and `step-left:`, and they belong only to a deck. `centers:` beside `gap:` is refused as said twice. `layout:` on a node with no children is refused. The bare `align:` in a layout is refused, naming `align-children:` and `gather-children:`, so `align:` means one thing everywhere: where along a side.
 
 ### Two sets that overlap: `layout: venn`
 
@@ -567,6 +567,20 @@ node drives.1.backup "backup"
 node drives.2 "Drive 2"
 node drives.3 "Drive 3"
 ```
+
+Each card sits 34px up and 34px to the left of the one in front. `layout: deck (step: …)` says how far instead, as a number in the file's unit or in pixels, such as `(step: 1)` or `(step: 16px)`. `step-up:` and `step-left:` say it for one direction, over `step:`:
+
+```
+node drives ""  layout: deck (step-up: 34px, step-left: 10px)  cards: "Drive 1" "Drive 2"
+```
+
+A card's text that the card in front covers is reported as `text-overlap`, naming the `step-up:` that shows it above that card and the `step-left:` that shows it beside. To stack cards closer than their text allows, leave the cards behind the front one without text:
+
+```
+node drives ""  layout: deck (step: 8px)  cards: "Drive" "" ""
+```
+
+A step of zero both ways, and `gap:` or `centers:` in a deck's bracket, are refused.
 
 `cards:` names them `drives.1`, `drives.2` and on, so a line or a placement can name one card: `edge laptop -> drives.1` ends on the front card. `drives` itself is the whole stack: something placed beside, above or `even with` it measures from the stack, and a line to it ends on the stack's edge. Every card is as big as the biggest, a stated size included, and takes the front card's colors unless it states its own. A card's text sits at its top left, where it shows above the card in front, unless it says where. A card places nothing itself; the deck places it.
 
@@ -852,7 +866,7 @@ The list names every line spreading on that side, so a line left off, a name tha
 
 **An end may be on another line.** `edge audit -> req` ends on the line `req`, at its middle, and `to: at 1/3` a third of the way along it. An end may also start where another line meets the same box: on a line out of `api`, `from: req end` leaves from the point where `req` ends on `api`; naming a box the line doesn't start at is refused. Lines ending on lines must be drawable in some order, so a loop of them is refused.
 
-**A line may go from a box back to itself**, as a loop round one of its sides: `edge job -> job  from: left  to: right  via: job top  line: (path: square)` leaves the left side, runs over the top and comes back into the right side. A straight line can't loop, so a line to itself without a square or curved path is refused, quoting this form.
+**A line may go from a box back to itself**, as a loop round one of its sides: `edge job -> job  from: left  to: right  via: job top  line: (path: square)` leaves the left side, runs over the top and comes back into the right side. With no sides named, a square or curved line to itself leaves and comes back into the right side, its two ends sharing it: `edge job -> job  line: (path: square)` is a small loop off the right. A straight line to itself is drawn when its two ends name different sides: `edge job -> job  from: bottom  to: left` cuts across the box's corner, and is reported as running through its own box. With a side left unnamed, the same side named at both ends, or `center` at either end, it is refused, quoting the loop.
 
 **A line may leave straight one way and stop at what it meets.** `edge d1 -- bus  straight down` ends where the line straight down from `d1`'s center meets `bus`. A miss is refused, never bent. This is also how a line runs level: `straight right` leaves at its own height. **`from:` may name another spot on the side it leaves from**, and the line leaves from there instead of the middle: `edge bin -> engine  from: right 1/4 down  straight right` runs level a quarter of the way down `bin`. A `from:` on any other side is refused, since the line couldn't leave it that way, and so is a `to:`, since `straight` already says where the line ends. The longer form names any box or named point or region: `to: down from z3`, or `from: left from bin` to take the height from the far end.
 
@@ -1297,7 +1311,7 @@ An **error** means the file can't be drawn: an unknown key, two placements on on
 
 | kind | reports | default |
 |---|---|---|
-| `text-overlap` | a text on another text, on a line it doesn't belong to, or on a node it doesn't belong to; a text running out past the border of the container it sits in; a node over its container's title | on |
+| `text-overlap` | a text on another text, on a line it doesn't belong to, or on a node it doesn't belong to; a text running out past the border of the container it sits in; a node over its container's title; a deck's card over the text of the card behind it | on |
 | `text-overflow` | a text running out of a box whose stated size is too small for it | on |
 | `edge-node-overlap` | a line across a node that isn't one of its ends, or through its own ends; or lying along a node's drawn border, where the border hides it | on |
 | `edge-overlap` | two lines on one run for a stretch, however short; a collapsed bundle's bus, and lines from one statement such as `edge a -> b, c`, shared on purpose, are not reported | on |
@@ -1592,6 +1606,15 @@ Designed and absent from the code.
 ## Changelog
 
 Pre-1.0, so the minor number is where a breaking change goes. Every removal is refused by name with the replacement quoted, rather than dropped in silence: an older file stops with an error saying what to write instead.
+
+**0.38.0**
+
+- `layout: deck (step: …)` sets how far each card sits up and to the left of the one in front, and `step-up:` and `step-left:` set one direction. A card's text covered by the card in front is reported as `text-overlap`. Decks that don't state a step are drawn as before.
+
+**0.37.1**
+
+- A straight line from a box back to itself with two different sides named, as in `edge job -> job  from: bottom  to: left`, is drawn across the box and reported as running through it, where it used to be refused. With a side left unnamed or the same side at both ends it is still refused, and the message now asks for the sides.
+- In the editor of `reladraw serve` and the playground, two spaces stay two spaces where macOS would turn them into a period and a space.
 
 **0.37.0**
 
