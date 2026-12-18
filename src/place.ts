@@ -248,6 +248,13 @@ export class Placer {
   ) {}
 
   /**
+   * Where a point on a line or a line's text is on the page (design.org 4.6),
+   * or undefined when the target names no line. Set by the resolver, which
+   * draws the lines those boxes need once the boxes the lines need are placed.
+   */
+  lineThings?: (target: PlacementTarget, subject: string, line: number) => { x: number; y: number; width: number; height: number } | undefined;
+
+  /**
    * Where each named point and region is on the page. A point names one spot,
    * so one that works out to a stretch (a side, a whole box) is refused.
    */
@@ -430,7 +437,8 @@ export class Placer {
       for (const { placement } of this.statements(child, axis)) {
         const outside = placement.targets.flatMap((target) => this.boxesNamed(target, [])).some((name) => {
           const named = this.byName.get(name);
-          return named !== undefined && named !== node && !isWithin(named, node);
+          if (named === undefined) return this.lineThings !== undefined;
+          return named !== node && !isWithin(named, node);
         });
         if (!outside) continue;
         throw new SourceError(
@@ -454,6 +462,8 @@ export class Placer {
     const key = `${node.name}\n${axis}`;
     this.onPage.add(key);
     try {
+      // A laid-out anchor sits where the layout puts it, not at the origin.
+      if (this.facts.get(node)!.layout) return this.placed(anchor, axis) - this.inLayout(anchor, axis).start;
       return this.placed(anchor, axis);
     } finally {
       this.onPage.delete(key);
@@ -488,9 +498,15 @@ export class Placer {
       return undefined;
     }
     const facts = this.facts.get(node)!;
-    if (facts.layout || facts.venn) return undefined;
+    if (facts.venn) return undefined;
     const content = this.contentOf(node);
     if (this.anchoredOnTitle(node) || node.titlePlacements?.length) return undefined;
+    if (facts.layout) {
+      // The layout places the children against each other, so the one child
+      // placed against a box outside places the whole container.
+      const placed = content.filter((child) => child.placements.length > 0);
+      return placed.length === 1 && this.fromOutside(placed[0]!, axis, node) ? placed[0] : undefined;
+    }
     if (content.some((child) => this.unplaced(child))) return undefined;
     return content.find((child) => this.fromOutside(child, axis, node));
   }
@@ -516,7 +532,9 @@ export class Placer {
     const names = placements.flatMap((placement) => placement.targets.flatMap((target) => this.boxesNamed(target, [])));
     return names.length > 0 && names.every((name) => {
       const named = this.byName.get(name);
-      return named !== undefined && named !== of && !isWithin(named, of);
+      // A line, or a point or text on one, is outside every box.
+      if (named === undefined) return this.lineThings !== undefined && !this.named.has(name);
+      return named !== of && !isWithin(named, of);
     });
   }
 
@@ -530,6 +548,8 @@ export class Placer {
     }
     if (this.byName.has(target.name)) return [target.name];
     const defined = this.named.get(target.name);
+    // A line, or a point or text on one: named as it is, outside every box.
+    if (!defined && this.lineThings !== undefined) return [target.name];
     if (!defined || seen.includes(target.name)) return [];
     const further = [...seen, target.name];
     if (defined.kind === 'point') return this.boxesNamed(defined.point, further);
@@ -1076,6 +1096,25 @@ export class Placer {
    */
   private extentOf(node: LayoutNode, target: PlacementTarget, axis: Axis, placement: Placement): Extent {
     if (target.point) return this.pointExtent(node, target.point, axis, placement);
+    if (target.along && (this.byName.has(target.name) || this.named.has(target.name))) {
+      throw new SourceError(
+        `"${node.name}" is placed against "${nameTarget(target)}", and ${target.name} is a ${this.byName.has(target.name) ? 'box' : this.named.get(target.name)!.kind}, not a line — ` +
+          `"${target.along.written}" is a point along a named line`,
+        placement.line,
+      );
+    }
+    if (!this.byName.has(target.name) && !this.named.has(target.name)) {
+      const rect = this.lineThings?.(target, node.name, placement.line);
+      if (rect) {
+        // On the page; a box inside a container measures it from its frame.
+        const page = axis === 'x' ? { start: rect.x, size: rect.width } : { start: rect.y, size: rect.height };
+        const whole = node.parent ? { start: page.start - this.originFor(node.parent, axis), size: page.size } : page;
+        return target.part === undefined || target.part === 'text' ? whole : narrow(whole, target.part, axis);
+      }
+      if (target.along) {
+        throw new SourceError(`"${node.name}" is placed against "${nameTarget(target)}", and ${target.name} is not a named line`, placement.line);
+      }
+    }
     const defined = this.byName.has(target.name) ? undefined : this.named.get(target.name);
     if (defined) {
       const whole = this.namedExtent(node, defined, axis, placement);
@@ -2432,17 +2471,9 @@ export class Placer {
         );
       }
     } else if (parent && this.facts.get(parent)!.layout) {
-      for (const child of members) {
-        const [placement] = child.placements;
-        if (placement) {
-          throw new SourceError(
-            `"${child.name}" places itself ("${describePlacement(placement)}"), but "${parent.name}" has a layout:, ` +
-              'which places every child — drop the placement, or the layout: to place each child by hand',
-            placement.line,
-          );
-        }
-      }
+      this.checkLaidOut(parent);
     } else if (members.length > 0) {
+      for (const member of members) if (this.facts.get(member)!.layout) this.checkLaidOut(member);
       if (parent && this.vennPart(parent) !== undefined) this.checkAcrossParts(members, parent);
       const content = members.filter((member) => !this.framed(member));
       const unplaced = content.filter((member) => this.unplaced(member));
@@ -2468,6 +2499,49 @@ export class Placer {
       }
     }
     for (const member of all) this.checkAnchors(member.children, member);
+  }
+
+  /**
+   * The children of a laid-out container: one may be placed against a box
+   * outside it, which places the whole container, and the layout places the
+   * rest around it. Checked before the frame holding the container counts it
+   * as unplaced, so the refusal names the child.
+   */
+  private checkLaidOut(parent: LayoutNode): void {
+    const members = parent.children.filter((member) => member !== parent.heading && !joinedToText(member));
+    const placed = members.filter((child) => child.placements.length > 0);
+    for (const child of placed) {
+      const placement = child.placements[0]!;
+      const inside = child.placements.find((each) =>
+        each.targets.flatMap((target) => this.boxesNamed(target, [])).some((name) => {
+          const named = this.byName.get(name);
+          if (named === undefined) return this.lineThings === undefined;
+          return named === parent || isWithin(named, parent);
+        }),
+      );
+      if (inside) {
+        throw new SourceError(
+          `"${child.name}" is placed against something inside "${parent.name}" ("${describePlacement(inside)}"), ` +
+            `but "${parent.name}" has a layout:, which places its children against each other — drop the placement, ` +
+            'place it against a box outside, or drop the layout: to place each child by hand',
+          inside.line,
+        );
+      }
+      if (parent.placements.length > 0) {
+        throw new SourceError(
+          `"${parent.name}" is placed twice: by its own "${describePlacement(parent.placements[0]!)}" and by ` +
+            `"${child.name} ${describePlacement(placement)}", since its layout: carries the rest of it along — keep one of the two`,
+          placement.line,
+        );
+      }
+    }
+    if (placed.length > 1) {
+      throw new SourceError(
+        `"${placed[0]!.name}" and "${placed[1]!.name}" are both placed, but "${parent.name}" has a layout:, ` +
+          'which places every child but the one placed against something outside — place only one of them',
+        placed[1]!.placements[0]!.line,
+      );
+    }
   }
 
   /**

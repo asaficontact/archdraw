@@ -186,6 +186,8 @@ export interface PlacementTarget {
   fraction?: Fraction;
   /** A point written out rather than named: `between a and b`, `down from a and left from b`, `2 below c bottom`. */
   point?: PointExpr;
+  /** `req at 1/2`, `req start`, `req end`: a point along the line `name` names (design.org 4.6). */
+  along?: { at: number | 'start' | 'end'; written: string };
 }
 
 /**
@@ -460,6 +462,7 @@ export function listTargets(targets: Targets): string {
 /** One target in the author's words: the node's name, and its part if it named one. */
 export function nameTarget(target: PlacementTarget): string {
   if (target.point) return describePoint(target.point);
+  if (target.along) return `${target.name} ${target.along.written}`;
   if (target.fraction?.first) return `${target.fraction.written} ${target.name}`;
   const named = target.part === undefined ? target.name : `${target.name} ${target.part}`;
   return target.fraction ? `${named} ${target.fraction.written}` : named;
@@ -663,11 +666,22 @@ export interface EdgeTextPlace {
   edgeGap?: string;
   /** `reads: up`, `down` or `along`. */
   reads?: 'up' | 'down' | 'along';
+  /**
+   * `left of sent`: placed against another label on the same line, by its
+   * index in the line's labels. It is placed after that one and goes with it.
+   * `joined` for a badge: the text and the icon are placed as one unit.
+   */
+  byLabel?: { side: TextSide; index: number; written: string; joined?: boolean };
 }
 
-/** One text on a line: what it says, how it looks, where it sits. */
+/** One label on a line, a text or an icon: what it says, how it looks, where it sits. */
 export interface EdgeTextStmt {
+  /** The words; empty for an icon. */
   text: string;
+  /** `icon mail`: the label is this picture, not words. */
+  icon?: string;
+  /** `(name: sent)`: what other statements call it. */
+  name?: string;
   /** `color:`, `size:`, `wrap:` from its bracket. */
   textAttrs: Attrs;
   place: EdgeTextPlace;

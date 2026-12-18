@@ -22,7 +22,7 @@ That matters here specifically. You can't see the SVG you produced. With auto-la
 
 ## Check it is installed, and the same version as this skill
 
-This skill teaches reladraw 0.38.0. Once per session, before the first render, run:
+This skill teaches reladraw 0.39.0. Once per session, before the first render, run:
 
 ```
 reladraw --version
@@ -268,7 +268,7 @@ node aside "The worker shares the database / but takes no HTTP traffic." (wrap: 
 
 # Part 2 — the syntax reference
 
-# Syntax reference — 0.38.0
+# Syntax reference — 0.39.0
 
 What the language accepts. The changelog at the end lists what changed in each published version; 0.17.0's changes are large, and its entry has a table of every old spelling and what to write instead.
 
@@ -682,7 +682,7 @@ A part is written as the name, then the part: `b top`, `e bottom-left`, `hub tex
 - **Between two things.** `between a and b` is the center of the space between them: halfway between their facing sides, not their centers. `between a and b at 1/3` is a third of the way across, from `a`. It always joins exactly two things with `and`; `between a, b` is refused.
 - **From two things.** `down from a and left from b` is where a line straight down from `a`'s center meets a line straight left from `b`'s. A line may start from a part (`down from a left`) or a point (`left from 1 above b top-left`); from a whole side, such as `up from c top`, it starts at the side's middle. The direction words also say which way the point lies from each box, and that is checked: lines that don't meet are refused. Either half may be `even with a` instead, the level line through `a`: `up from c and even with tall top` is straight above `c`, level with `tall`'s top. It says no way the point lies, so only the other half is checked.
 - **Moved by a distance.** `2 below c bottom` is 2 units below `c`'s bottom. What is moved is a point or a side, so `2 below c` is refused, asking which. A moved side is still a side: `1 above tall top` works wherever `tall top` does. A named point moves the same way: `2 above over_c`. `c bottom + 2` is refused too, since `+` adds lengths and doesn't say up or down.
-- **On a line.** `req start`, `req end`, `req at 1/3` ([Points on a line](#points-on-a-line)).
+- **On a line.** `req start`, `req end`, `req at 1/3`, for a line's route and for placing a box ([Points on a line](#points-on-a-line)).
 
 A box is placed at a point with `on`, and against one with a direction:
 
@@ -778,7 +778,7 @@ A container placed by its own statement can't also be placed by a child against 
 
 ### By a stated layout
 
-`layout: column` puts every child in a column, in written order, and `layout: row` in a row. A child of a laid-out container never places itself; that is refused.
+`layout: column` puts every child in a column, in written order, and `layout: row` in a row.
 
 ```
 node svc "Ingestion and enrichment pipeline"  layout: column (widths: match)
@@ -786,6 +786,18 @@ node svc.read  "read"
 node svc.parse "parse and validate"
 node svc.store "store"
 ```
+
+One child of a laid-out container may be placed against a box outside it. That places the whole container, and the layout arranges the rest around that child. Here `svc` goes wherever it must for `parse` to sit right of `api`, with `read` above it and `store` below:
+
+```
+node api "API"
+node svc "Ingestion"  layout: column
+node svc.read  "read"
+node svc.parse "parse and validate"  right of api
+node svc.store "store"
+```
+
+A second placed child, a child placed against a sibling, and a child placed while the container places itself are each refused.
 
 The layout's bracket takes:
 
@@ -1202,6 +1214,19 @@ Legs are named in the `via:` list: `via: leg climb, leg over_b b top, leg descen
 
 A line named `req` has parts. `req start` and `req end` are where it was written to start and end. `req at 1/3` is a third of the way along it, bends included. `req b top` is `req` where it runs along `b`'s top. A named leg works anywhere a line does: `climb at 1/3`. A reference that matches two runs is refused, pointing to a `leg` name.
 
+**A box may be placed against a line**: on or against one of its points, or against one of its texts.
+
+```
+node api "API"
+node user "User"  right of api (gap: 30)
+edge req api -> user  "sends email" (name: sent, at: 2/3)
+node mail  icon: mail  above sent
+node clock  icon: clock  on req at 1/5
+point mid  req at 2/5
+```
+
+`req text` is the line's text when it has exactly one; a line with several names the one meant with `(name: sent)`, and a box is placed against `sent`. A box `on` a line hides the line under it, and the overlap is not reported. The line is drawn first and the box placed against it, so other lines may end on that box, and other boxes may be placed against it. A line that ends on the box, or on anything placed against it, can't be drawn first, and is refused. A line named as if it were a box (`above req`) is refused, naming its points, and so is a point along a box (`on a at 1/2`).
+
 ### Copies fan out
 
 Copies are lines with the same two boxes on the same sides, in either direction, with nothing stated about their path. Texts and colors don't count, so a request and its response are copies. Copies are drawn as one shape, each shifted sideways from it by a fixed step like lanes on a road, so they never cross. Straight copies with no side named run parallel, a `tight` gap apart, each end landing where its lane meets the border. A line that says anything about where it goes is no longer a copy, and is drawn as written: a stated landing (`to: top, right of z`), a place in a side's `right-edge-order:` list, or a `step-out:` or `turn:` in its own bracket. That is how to override the fan. A `step-out:` or `turn:` from `default edge` or a style says the same for every line, so copies sharing it still fan, each taking it from the first.
@@ -1348,6 +1373,34 @@ node a
 node b  right of a (gap: 16)
 edge a -> b  "beside" (above edge, fill: none)  "boxed" (at: 3/4, fill: theme-fill, padding: 0.5)
 ```
+
+### Icons on a line
+
+An icon is a label too: `icon mail`, written among the texts, with a bracket taking every placement a text's does. With nothing said it sits at the middle of the line, and the line is broken behind it. It is two lines of text tall at the size a text on the line would be, and takes the line's color when the line or its bracket states one.
+
+```
+node api "API"
+node mailer "Mailer"  right of api (gap: 16)
+edge api -> mailer  icon mail (at: 1/4, above edge)  "queued" (at: 3/4)
+```
+
+A text may be named in its bracket, `(name: sent)`, and another label on the same line placed against it with `above`, `below`, `left of` or `right of`. It goes wherever that text goes, and takes no share of the spread along the line. `gap:` is the distance from the text, one unit by default.
+
+```
+node api "API"
+node user "User"  right of api (gap: 24)
+edge api -> user  "sends email" (name: sent)  icon mail (left of sent)
+```
+
+`badge:` is the short way to put an icon right of a text, one unit away, the two placed as one unit as a box's badge is: `above edge`, `at: start` and the rest measure the words and the picture together.
+
+```
+node api "API"
+node user "User"  right of api (gap: 16)
+edge api -> user  "sends email" (badge: mail)
+```
+
+A label placed against another that also says where along the line it sits is refused, as are two labels with one name, labels placed against each other in a circle, and a badge on an icon.
 
 **A text never moves anything.** The line is drawn first and each text is measured on it. Texts that overlap are drawn and reported as `text-overlap`. A line's text takes the line's color unless its bracket says otherwise. `align:` in a line text's bracket is refused, pointing to the placement words.
 
@@ -1876,6 +1929,12 @@ Designed and absent from the code.
 ## Changelog
 
 Pre-1.0, so the minor number is where a breaking change goes. Every removal is refused by name with the replacement quoted, rather than dropped in silence: an older file stops with an error saying what to write instead.
+
+**0.39.0**
+
+- **A box may be placed against a line**: `node clock  icon: clock  on req at 1/4`, `above req end`, `above req text`, or against a line's named text, `below sent`. A named point may be on a line, `point mid  req at 1/2`. A box on a line hides the line under it. See [Points on a line](#points-on-a-line).
+- **Icons on a line.** `icon mail` is a label on a line, written among its texts and placed as a text is: `edge api -> mailer  icon mail (at: 1/4, above edge)`. A text may be named, `(name: sent)`, and a label placed against it, `icon mail (left of sent)`. `"sends email" (badge: mail)` puts an icon right of a text. See [Icons on a line](#icons-on-a-line).
+- One child of a laid-out container may be placed against a box outside it, as in `node svc.parse "parse"  right of api` in a `layout: column`. That places the whole container, and the layout arranges the other children around it. It used to be refused, and the message blamed the container for saying nothing about where it goes.
 
 **0.38.0**
 
