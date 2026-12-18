@@ -3,6 +3,8 @@
  * these types are a faithful record of what the author wrote, and no more.
  */
 
+import type { LinkEntry } from './links.js';
+
 export const DIRECTIONS = [
   'above',
   'below',
@@ -184,6 +186,8 @@ export interface PlacementTarget {
   fraction?: Fraction;
   /** A point written out rather than named: `between a and b`, `down from a and left from b`, `2 below c bottom`. */
   point?: PointExpr;
+  /** `req at 1/2`, `req start`, `req end`: a point along the line `name` names (design.org 4.6). */
+  along?: { at: number | 'start' | 'end'; written: string };
 }
 
 /**
@@ -386,11 +390,13 @@ export const PLACEMENT_KEYS = ['gap'] as const;
 export const CONTENTS_KEYS = ['widths', 'align'] as const;
 
 /**
- * What `layout: column (…)` and `layout: row (…)` take in their bracket.
- * `align` is read only to be refused by name: it now means where along a side,
- * and lining the children up is `align-children`.
+ * What a layout's bracket may hold: `layout: column (…)`, `layout: row (…)`,
+ * `layout: venn (heights: …)` and `layout: deck (step: …, step-up: …,
+ * step-left: …)`. Which layout takes which is checked once the layout is
+ * known. `align` is read only to be refused by name: it now means where along
+ * a side, and lining the children up is `align-children`.
  */
-export const LAYOUT_KEYS = ['gap', 'widths', 'align-children', 'align', 'centers', 'heights'] as const;
+export const LAYOUT_KEYS = ['gap', 'widths', 'align-children', 'align', 'centers', 'heights', 'step', 'step-up', 'step-left'] as const;
 
 /**
  * Where `gather-children:` puts a container's children in its spare room: a
@@ -456,6 +462,7 @@ export function listTargets(targets: Targets): string {
 /** One target in the author's words: the node's name, and its part if it named one. */
 export function nameTarget(target: PlacementTarget): string {
   if (target.point) return describePoint(target.point);
+  if (target.along) return `${target.name} ${target.along.written}`;
   if (target.fraction?.first) return `${target.fraction.written} ${target.name}`;
   const named = target.part === undefined ? target.name : `${target.name} ${target.part}`;
   return target.fraction ? `${named} ${target.fraction.written}` : named;
@@ -511,8 +518,11 @@ export type Attrs = Record<string, string>;
  * `at` and `align` are independent and neither implies the other. `at` is where
  * the block of text sits in the node — one of the nine named positions — and
  * `align` is how its lines range against each other once it is there.
+ *
+ * `weight`, `italic` and `underline` change the letters and not their room
+ * (see `Face` in text.ts), so like `color` they never move anything.
  */
-export const TEXT_KEYS = ['color', 'size', 'wrap', 'align', 'at'] as const;
+export const TEXT_KEYS = ['color', 'size', 'weight', 'italic', 'underline', 'wrap', 'align', 'at'] as const;
 
 /**
  * What an edge's line takes in its bracket: `line: (path: square, pattern:
@@ -572,9 +582,34 @@ export interface NodeStmt {
  * the shape, one rule for every shape; `none` says there is definitely nothing,
  * where an end with no mark written leaves it to a style.
  */
-export const MARKS = ['arrow', 'oarrow', 'dot', 'odot', 'diamond', 'odiamond', 'bar', 'none'] as const;
+export const MARKS = [
+  'arrow',
+  'oarrow',
+  // Two strokes, open at the back: UML's async message, transition and
+  // dependency, where `oarrow` would read as inheritance (issue #26).
+  'vee',
+  'dot',
+  'odot',
+  'diamond',
+  'odiamond',
+  'bar',
+  'erd-one',
+  'erd-zero-or-one',
+  'erd-one-or-many',
+  'erd-zero-or-many',
+  'none',
+] as const;
 
 export type Mark = (typeof MARKS)[number];
+
+/**
+ * The crow's-foot pairs (design.org 6.1). Each says a cardinality, and is drawn
+ * as its notation's two marks, the minimum inside the maximum, so it is twice
+ * as long along the line as the other marks.
+ */
+export function isErdMark(mark: Mark): boolean {
+  return mark.startsWith('erd-');
+}
 
 /**
  * The glyphs that stand for a mark, by the end they are written at. A glyph
@@ -614,6 +649,13 @@ export interface EdgeTextPlace {
   /** `right of edge`: moved clear of the part of the line it landed on. */
   beside?: TextSide;
   /**
+   * How far a text beside its line moves, from its spot on the line, the stated way:
+   * `2 above edge` a distance; `clear above edge` (1) or `1/2 clear above edge` a
+   * fraction of the move that clears the line, `edge-gap:` included. Unstated, it is
+   * `clear`. Either may leave the text across its line, and that is meant.
+   */
+  rise?: { distance?: string; clear?: number; written: string };
+  /**
    * `left even with x right`: one axis set by a box, at most one per axis; the
    * other stays where the text would otherwise sit (design.org 7.3).
    */
@@ -624,11 +666,22 @@ export interface EdgeTextPlace {
   edgeGap?: string;
   /** `reads: up`, `down` or `along`. */
   reads?: 'up' | 'down' | 'along';
+  /**
+   * `left of sent`: placed against another label on the same line, by its
+   * index in the line's labels. It is placed after that one and goes with it.
+   * `joined` for a badge: the text and the icon are placed as one unit.
+   */
+  byLabel?: { side: TextSide; index: number; written: string; joined?: boolean };
 }
 
-/** One text on a line: what it says, how it looks, where it sits. */
+/** One label on a line, a text or an icon: what it says, how it looks, where it sits. */
 export interface EdgeTextStmt {
+  /** The words; empty for an icon. */
   text: string;
+  /** `icon mail`: the label is this picture, not words. */
+  icon?: string;
+  /** `(name: sent)`: what other statements call it. */
+  name?: string;
   /** `color:`, `size:`, `wrap:` from its bracket. */
   textAttrs: Attrs;
   place: EdgeTextPlace;
@@ -804,7 +857,7 @@ export const POINT_KEYS = ['style', 'fill', 'depth'] as const;
 /** Which way from its dot a point's text sits (design.org 7.4); the first is the default. */
 export const POINT_TEXT_SIDES = ['above', 'below', 'left', 'right', 'above-right', 'above-left', 'below-right', 'below-left'] as const;
 /** What a point's or a region's text takes in its bracket besides its position words. */
-export const MARK_TEXT_KEYS = ['color', 'size', 'wrap', 'align', 'reads', 'gap'] as const;
+export const MARK_TEXT_KEYS = ['color', 'size', 'weight', 'italic', 'underline', 'wrap', 'align', 'reads', 'gap'] as const;
 export const REGION_KEYS = ['style', 'fill', 'opacity', 'border', 'padding', 'padding-top', 'padding-right', 'padding-bottom', 'padding-left', 'depth'] as const;
 
 /**
@@ -965,10 +1018,10 @@ export const PADDING_SIDE_KEYS = PADDING_SIDES.map((side) => `padding-${side}`);
 export const EDGE_ORDER_KEYS = ['top-edge-order', 'bottom-edge-order', 'left-edge-order', 'right-edge-order'] as const;
 
 export const ATTR_KEYS: Record<Kind, readonly string[]> = {
-  shape: ['style', 'overlap', 'layout', 'gather-children', 'padding', ...PADDING_SIDE_KEYS, ...SIZE_KEY_NAMES, 'heading', 'join-with', 'badge', 'cards', 'shape', 'fill', 'border', 'corners', 'text', 'url', 'depth', ...EDGE_ORDER_KEYS],
-  icon: ['style', 'overlap', 'icon', 'join-with', 'text', 'url', 'depth', ...EDGE_ORDER_KEYS],
-  none: ['style', 'overlap', 'layout', 'gather-children', 'padding', ...SIZE_KEY_NAMES, 'heading', 'join-with', 'shape', 'text', 'url', 'depth', ...EDGE_ORDER_KEYS],
-  edge: ['style', 'from', 'to', 'via', 'from-mark', 'to-mark', 'line', 'text', 'url', 'depth'],
+  shape: ['style', 'overlap', 'layout', 'gather-children', 'padding', ...PADDING_SIDE_KEYS, ...SIZE_KEY_NAMES, 'heading', 'join-with', 'badge', 'cards', 'shape', 'fill', 'border', 'corners', 'text', 'url', 'description', 'depth', ...EDGE_ORDER_KEYS],
+  icon: ['style', 'overlap', 'icon', 'join-with', 'text', 'url', 'description', 'depth', ...EDGE_ORDER_KEYS],
+  none: ['style', 'overlap', 'layout', 'gather-children', 'padding', ...SIZE_KEY_NAMES, 'heading', 'join-with', 'shape', 'text', 'url', 'description', 'depth', ...EDGE_ORDER_KEYS],
+  edge: ['style', 'from', 'to', 'via', 'from-mark', 'to-mark', 'line', 'text', 'url', 'description', 'depth'],
 };
 
 /**
@@ -1021,7 +1074,45 @@ export interface IconStmt {
   line: number;
 }
 
-export type Stmt = NodeStmt | EdgeStmt | StyleStmt | DiagramStmt | DefaultStmt | IconStmt | PointStmt | RegionStmt | BundleStmt;
+/** Where `description: notes` keeps the name until `resolve` swaps in the text. */
+export const DESCRIPTION_NAME_KEY = 'description.name';
+
+/**
+ * `description for proxy, cache """…"""` attaches one text to things already
+ * named; `description notes """…"""` declares a named one, which a box or a
+ * line takes with `description: notes`. The text is a small Markdown subset,
+ * shown in the page's panel and, marks stripped, as an SVG's hover text.
+ */
+export interface DescriptionStmt {
+  kind: 'description';
+  /** The declared name, for the named form. */
+  name?: string;
+  /** The boxes and lines named after `for`, for the at-a-distance form. */
+  targets?: string[];
+  text: string;
+  line: number;
+}
+
+/**
+ * Where a `url:` that names declared links keeps its list, declared names and
+ * quoted addresses in the order written, until `resolve` swaps each name for
+ * the links it declares.
+ */
+export const LINK_NAMES_KEY = 'url.names';
+
+/**
+ * `url orders-docs "https://…" (name: "Docs", icon: "D")` declares a link once,
+ * with its name and badge, for `url: orders-docs`. A declaration may hold
+ * several links, each a quoted address or another declared name: a bundle.
+ */
+export interface UrlStmt {
+  kind: 'url';
+  name: string;
+  entries: LinkEntry[];
+  line: number;
+}
+
+export type Stmt = NodeStmt | EdgeStmt | StyleStmt | DiagramStmt | DefaultStmt | IconStmt | PointStmt | RegionStmt | BundleStmt | DescriptionStmt | UrlStmt;
 
 export interface Document {
   statements: Stmt[];

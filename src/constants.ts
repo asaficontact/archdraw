@@ -100,10 +100,48 @@ export function arrowLength(thickness: number): number {
  * places that block in the room the node gave it.
  */
 export function widestLine(lines: Line[], measurer: Measurer, fontSize: number): number {
-  return lines.reduce(
-    (widest, line) => Math.max(widest, measurer.measure(plain(line), fontSize).width),
-    0,
-  );
+  return lines.reduce((widest, line) => Math.max(widest, lineWidth(line, measurer, fontSize)), 0);
+}
+
+/**
+ * How wide one line is. A line all at the text's own size is measured whole;
+ * a line with a marked run of another size is the runs side by side, each at
+ * its own size.
+ *
+ * A measurer reads a text as a file writes it, where ` / ` is a break. A
+ * line's breaks are already taken and its `\/` already a plain slash, so the
+ * slash is written back as `\/` before measuring: otherwise
+ * `"retry \/ backoff"` drawn on one line was measured as two (issue #27).
+ */
+export function lineWidth(line: Line, measurer: Measurer, fontSize: number): number {
+  const width = (text: string, size: number) => measurer.measure(text.replace(/\//g, '\\/'), size).width;
+  if (line.every((run) => run.size === undefined)) return width(plain(line), fontSize);
+  return line.reduce((sum, run) => sum + width(run.text, run.size ?? fontSize), 0);
+}
+
+/**
+ * The largest size on a line: its own, or a marked run's. Only runs with
+ * something to draw count, so a plain space between two small marked words
+ * doesn't make their line a normal one.
+ */
+export function lineSize(line: Line, fontSize: number): number {
+  const inked = line.filter((run) => run.text.trim().length > 0);
+  if (inked.length === 0) return fontSize;
+  return Math.max(...inked.map((run) => run.size ?? fontSize));
+}
+
+/**
+ * How tall one line is: as tall as its largest text (design.org 7.1), so a
+ * line that is all small takes a small line's spacing and a line mixing sizes
+ * takes the largest's.
+ */
+export function lineTall(line: Line, measurer: Measurer, fontSize: number): number {
+  return measurer.lineHeight(lineSize(line, fontSize));
+}
+
+/** How tall a block of lines is: each line as tall as its own largest text. */
+export function linesTall(lines: Line[], measurer: Measurer, fontSize: number): number {
+  return lines.reduce((sum, line) => sum + lineTall(line, measurer, fontSize), 0);
 }
 
 /**
@@ -129,7 +167,7 @@ export const DEFAULT_FONT_SIZE = 14;
  * `small` is sampled rather than chosen. In
  * `examples/reference/arch.png` the box and container texts run 25
  * pixels baseline to baseline and every annotation runs 21, which is this
- * ratio; `./dev.sh textrows` is how that was read off. `large` is the same step
+ * ratio. `large` is the same step
  * taken the other way, so the scale is symmetric about the document size.
  */
 export const TEXT_SIZES: Record<string, number> = {

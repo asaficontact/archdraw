@@ -1,6 +1,9 @@
-import type { Attrs, Kind, DefaultTarget, Document, EdgeStmt, Mark, NodeStmt, PlacementTarget, POINT_TEXT_SIDES, PointStmt, RegionStmt, Stmt } from './ast.js';
-import { TEXT_GAP } from './linetexts.js';
+import type { Attrs, Kind, DefaultTarget, DescriptionStmt, Document, EdgeStmt, Mark, NodeStmt, PlacementTarget, POINT_TEXT_SIDES, PointStmt, RegionStmt, Stmt, UrlStmt } from './ast.js';
+import { placeLineTexts, TEXT_GAP } from './linetexts.js';
+import { alongLength, describeEdge, planLines, traceRoute, type Route } from './lines.js';
 import {
+  DESCRIPTION_NAME_KEY,
+  LINK_NAMES_KEY,
   POINT_KEYS,
   REGION_KEYS,
   ALL_ATTR_KEYS,
@@ -23,6 +26,7 @@ import {
 import {
   DEFAULT_FONT_SIZE,
   DEFAULT_MARGIN,
+  DECK_STEP,
   GAPS,
   ICON_GAP,
   ICON_LINES,
@@ -32,14 +36,17 @@ import {
   BORDER_THICKNESS,
   BORDER_WIDTH,
   fontSizeFor,
+  linesTall,
   widestLine,
 } from './constants.js';
 import { SourceError } from './errors.js';
+import { matchColumns, writeOutTables } from './table.js';
 import { type Body, bodyFor, type Icon, iconNamed, pastedIcon } from './icons.js';
-import { linksOf } from './links.js';
+import { LINKS_KEY, linksOf, refusedLinkReason, refusedScheme, type Link, type LinkEntry } from './links.js';
+import { unsafeLinks } from './markdown.js';
 import { monospaceMeasurer, type Measurer } from './measure.js';
 import { isBoxy, middleOf, sizeFor, SUBPROCESS_INSET } from './outline.js';
-import { markupStyles, parseMarkup, plain, splitRuns, wrapLine, type Line } from './text.js';
+import { markupStyles, parseMarkup, plain, splitRuns, wrapLine, type Face, type Line } from './text.js';
 import { joinedToText, outlineStated, type DepthStatement, type Layout, type LayoutMark, type LayoutEdge, type LayoutNode, type LineLook, type Rect } from './model.js';
 import { checkOpacity, gapPixels, Placer, regionTextAt, type Layout as ChildLayout, type NodeFacts, type RegionTextFacts, type TitlePlace, type Venn } from './place.js';
 
@@ -54,7 +61,7 @@ function factsFor(node: LayoutNode, measurer: Measurer, fontSize: number): NodeF
   const lineHeight = measurer.lineHeight(textSize);
   const hasText = node.lines.some((line) => plain(line).length > 0);
   const across = hasText ? widestLine(node.lines, measurer, textSize) : 0;
-  const tall = hasText ? node.lines.length * lineHeight : 0;
+  const tall = hasText ? linesTall(node.lines, measurer, textSize) : 0;
   // A turned text (design.org 7.2) takes the room of its turned ink: as wide
   // as its lines are tall, as tall as its widest line.
   const turned = node.textAttrs['reads'] !== undefined;
@@ -236,6 +243,9 @@ function gatherOf(node: LayoutNode): NodeFacts['gather'] {
   };
 }
 
+/** What a deck's bracket takes. */
+const DECK_KEYS: readonly string[] = ['step', 'step-up', 'step-left'];
+
 /** `layout: column (gap: 0, widths: match, align-children: left)`, read and checked. */
 function layoutOf(node: LayoutNode): ChildLayout | undefined {
   const kind = node.appearance['layout'];
@@ -248,11 +258,42 @@ function layoutOf(node: LayoutNode): ChildLayout | undefined {
   }
   const bracket = bracketOf('layout', node.appearance);
   if (kind === 'deck') {
-    const [key] = Object.keys(bracket);
-    if (key !== undefined) {
-      throw new SourceError(`"${node.name}" has layout: deck (${key}: ${bracket[key]}), and a deck takes nothing in its bracket`, node.line);
+    for (const key of Object.keys(bracket)) {
+      if (DECK_KEYS.includes(key)) continue;
+      if (key === 'gap' || key === 'centers') {
+        throw new SourceError(
+          `"${node.name}" has layout: deck (${key}: ${bracket[key]}), and a deck's cards overlap, so nothing lies between them — ` +
+            `write step: ${bracket[key]} for how far each card sits up and to the left of the one in front`,
+          node.line,
+        );
+      }
+      throw new SourceError(
+        `"${node.name}" has layout: deck (${key}: ${bracket[key]}), and a deck takes only step:, step-up: and step-left: in its bracket`,
+        node.line,
+      );
     }
-    return { kind, widths: 'natural', align: 'center' };
+    // `step:` sets both directions, and `step-up:` or `step-left:` overrides it for its own.
+    const read = (key: string): number | undefined =>
+      bracket[key] === undefined ? undefined : gapPixels(bracket[key]!, `"${node.name}" layout: deck (${key}: …)`, node.line);
+    const both = read('step') ?? DECK_STEP;
+    const step = { up: read('step-up') ?? both, left: read('step-left') ?? both };
+    if (step.up === 0 && step.left === 0) {
+      const said = DECK_KEYS.filter((key) => bracket[key] !== undefined).map((key) => `${key}: ${bracket[key]}`).join(', ');
+      throw new SourceError(
+        `"${node.name}" has layout: deck (${said}), which puts every card exactly behind the front one, so the stack shows as one card — ` +
+          'give a step above zero',
+        node.line,
+      );
+    }
+    return { kind, widths: 'natural', align: 'center', step };
+  }
+  for (const key of DECK_KEYS) {
+    if (bracket[key] === undefined) continue;
+    throw new SourceError(
+      `"${node.name}" has layout: ${kind} (${key}: ${bracket[key]}), and ${key}: belongs to layout: deck — ` +
+        `a ${kind} spaces its children with gap:`,
+      node.line,
+    );
   }
   if (bracket['heights'] !== undefined) {
     throw new SourceError(
@@ -399,6 +440,11 @@ export function resolve(doc: Document, options: ResolveOptions = {}): Layout {
   const fontSize = options.fontSize ?? DEFAULT_FONT_SIZE;
   const margin = options.margin ?? DEFAULT_MARGIN;
 
+  // `description: notes` becomes the text it names, and `description for …`
+  // waits until the boxes and lines it names exist. Nothing else reads them.
+  const described = nameDescriptions(doc.statements);
+  doc = { statements: nameLinks(described.statements) };
+
   const styles = collectStyles(doc.statements);
   checkStyleKeys(doc.statements);
   const defaults = collectDefaults(doc.statements, styles);
@@ -414,7 +460,9 @@ export function resolve(doc: Document, options: ResolveOptions = {}): Layout {
       }
     }
   }
-  const { nodes, byName, roots } = buildTree(writeOutCards(doc.statements), styles, defaults, icons);
+  const tabled = writeOutTables(writeOutCards(doc.statements), (attrs, line) => appearanceOf(attrs, styles, line));
+  const { nodes, byName, roots } = buildTree(tabled.statements, styles, defaults, icons, fontSize);
+  matchColumns(tabled.tables, byName, (cell) => factsFor(cell, measurer, fontSize).natural.width);
   // From here on, `edge each child of a -> b` and `edge a -> b, c` are the lines they stand for.
   const statements = expandEach(doc.statements, byName);
 
@@ -422,12 +470,14 @@ export function resolve(doc: Document, options: ResolveOptions = {}): Layout {
   // edge claims room in the gap it crosses and so has to be in hand while the
   // gaps are being worked out. Nothing here reads geometry.
   const named = collectNamed(doc.statements, byName);
-  const edges = buildEdges(statements, byName, named, styles, defaults, measurer, fontSize);
+  const edges = buildEdges(statements, byName, named, styles, defaults, measurer, fontSize, icons);
+  attachDescriptions(described.attached, byName, edges);
 
   const facts = new Map(nodes.map((node) => [node, factsFor(node, measurer, fontSize)]));
-  const markTexts = measureMarkTexts(named, measurer, fontSize);
+  const markTexts = measureMarkTexts(named, measurer, fontSize, styles);
   const regionTexts = new Map([...markTexts].flatMap(([name, text]) => (text.region ? [[name, text.region] as const] : [])));
   const placer = new Placer(roots, byName, facts, named, regionTexts);
+  const checkLinesStayed = placeAgainstLines(placer, nodes, edges, byName, named);
   placer.run();
   const marks = buildMarks(named, placer.placeNamed(), styles, markTexts);
   locateStops(edges, placer, byName, named);
@@ -444,7 +494,7 @@ export function resolve(doc: Document, options: ResolveOptions = {}): Layout {
   const extent = bounds(nodes, marks);
   const look = (kind: 'node' | 'edge' | 'point' | 'region') => defaults.get(`guide ${kind}`) ?? {};
 
-  return {
+  const layout: Layout = {
     nodes,
     roots,
     edges,
@@ -458,6 +508,8 @@ export function resolve(doc: Document, options: ResolveOptions = {}): Layout {
     depths: collectDepths(statements, byName, named),
     guideLooks: { node: look('node'), edge: look('edge'), point: look('point'), region: look('region') },
   };
+  checkLinesStayed?.(layout);
+  return layout;
 }
 
 /**
@@ -548,17 +600,22 @@ interface MeasuredMarkText {
  * an inside text grows its region (design.org 7.4). Set small, as an aside is:
  * it labels a spot or an area rather than being a thing in the diagram.
  */
-function measureMarkTexts(named: Map<string, PointStmt | RegionStmt>, measurer: Measurer, fontSize: number): Map<string, MeasuredMarkText> {
+function measureMarkTexts(
+  named: Map<string, PointStmt | RegionStmt>,
+  measurer: Measurer,
+  fontSize: number,
+  styles: Map<string, Attrs>,
+): Map<string, MeasuredMarkText> {
   const measured = new Map<string, MeasuredMarkText>();
   for (const [name, stmt] of named) {
     if (!stmt.text) continue;
     const { text, textAttrs } = stmt.text;
     const subject = `${stmt.kind} "${name}"`;
-    const lines = linesFor(text, textAttrs, subject, stmt.line);
     const size = fontSizeFor('none', textAttrs, fontSize, stmt.line);
+    const lines = linesFor(text, textAttrs, subject, stmt.line, { styles, fontSize, base: size });
     const lineHeight = measurer.lineHeight(size);
     const across = widestLine(lines, measurer, size);
-    const tall = lines.length * lineHeight;
+    const tall = linesTall(lines, measurer, size);
     const turned = textAttrs['reads'] !== undefined;
     const width = turned ? tall : across;
     const height = turned ? across : tall;
@@ -719,6 +776,149 @@ function collectStyles(statements: Stmt[]): Map<string, Attrs> {
 }
 
 /** The file's own icons, by name, each pasted in or read from its file. */
+/**
+ * Swaps each `description: notes` for the text `description notes` declares,
+ * and sets aside the `description for …` statements, which name boxes and
+ * lines that don't exist until the tree is built. Every description's links
+ * are checked here, inline ones included.
+ */
+function nameDescriptions(statements: Stmt[]): { statements: Stmt[]; attached: DescriptionStmt[] } {
+  const declared = new Map<string, DescriptionStmt>();
+  const attached: DescriptionStmt[] = [];
+  const checkLinks = (text: string, line: number): void => {
+    const bad = unsafeLinks(text)[0];
+    if (bad !== undefined) {
+      throw new SourceError(`a description's link: ${refusedLinkReason(bad, refusedScheme(bad)!)}`, line);
+    }
+  };
+  for (const stmt of statements) {
+    if (stmt.kind !== 'description') continue;
+    checkLinks(stmt.text, stmt.line);
+    if (stmt.targets !== undefined) {
+      attached.push(stmt);
+      continue;
+    }
+    const before = declared.get(stmt.name!);
+    if (before !== undefined) {
+      throw new SourceError(`description "${stmt.name}" is declared twice, on lines ${before.line} and ${stmt.line} — keep one`, stmt.line);
+    }
+    declared.set(stmt.name!, stmt);
+  }
+  const rest = statements.flatMap((stmt): Stmt[] => {
+    if (stmt.kind === 'description') return [];
+    if (!('attrs' in stmt) || stmt.attrs === undefined) return [stmt];
+    if (stmt.attrs['description'] !== undefined) checkLinks(stmt.attrs['description'], stmt.line);
+    const name = stmt.attrs[DESCRIPTION_NAME_KEY];
+    if (name === undefined) return [stmt];
+    const found = declared.get(name);
+    if (found === undefined) {
+      const known = [...declared.keys()];
+      throw new SourceError(
+        `there is no description named "${name}" — ` +
+          (known.length === 0
+            ? 'declare it with `description ' + name + ' """…"""`, or quote the text to write it here'
+            : `the file declares ${known.map((one) => `"${one}"`).join(', ')}; quote the text to write it here`),
+        stmt.line,
+      );
+    }
+    const { [DESCRIPTION_NAME_KEY]: _, ...attrs } = stmt.attrs;
+    return [{ ...stmt, attrs: { ...attrs, description: found.text } } as Stmt];
+  });
+  return { statements: rest, attached };
+}
+
+/**
+ * Takes out the `url` statements and swaps each declared name in a `url:` for
+ * the links it declares, a bundle's in order, so nothing after this sees a name.
+ */
+function nameLinks(statements: Stmt[]): Stmt[] {
+  const declared = new Map<string, UrlStmt>();
+  for (const stmt of statements) {
+    if (stmt.kind !== 'url') continue;
+    const before = declared.get(stmt.name);
+    if (before !== undefined) {
+      throw new SourceError(`url "${stmt.name}" is declared twice, on lines ${before.line} and ${stmt.line} — keep one`, stmt.line);
+    }
+    declared.set(stmt.name, stmt);
+  }
+  const unknown = (name: string, line: number): SourceError => {
+    const known = [...declared.keys()];
+    return new SourceError(
+      `there is no link named "${name}" — ` +
+        (known.length === 0
+          ? 'declare it with `url ' + name + ' "https://…"`, or quote an address to write it here'
+          : `the file declares ${known.map((one) => `"${one}"`).join(', ')}; quote an address to write it here`),
+      line,
+    );
+  };
+  const expanded = new Map<string, Link[]>();
+  const expand = (stmt: UrlStmt, path: string[]): Link[] => {
+    const done = expanded.get(stmt.name);
+    if (done !== undefined) return done;
+    if (path.includes(stmt.name)) {
+      const loop = [...path.slice(path.indexOf(stmt.name)), stmt.name];
+      throw new SourceError(`url "${stmt.name}" reaches itself (${loop.join(' → ')}), so it never says where it goes — take one of them out`, stmt.line);
+    }
+    const links = flatten(stmt.entries, `url "${stmt.name}"`, stmt.line, [...path, stmt.name]);
+    expanded.set(stmt.name, links);
+    return links;
+  };
+  const flatten = (entries: LinkEntry[], subject: string, line: number, path: string[]): Link[] => {
+    const links: Link[] = [];
+    for (const entry of entries) {
+      let more: Link[];
+      if ('href' in entry) more = [entry];
+      else {
+        const found = declared.get(entry.ref);
+        if (found === undefined) throw unknown(entry.ref, line);
+        more = expand(found, path);
+      }
+      for (const link of more) {
+        if (links.some((had) => had.href === link.href)) {
+          const via = 'ref' in entry ? ` (through "${entry.ref}")` : '';
+          throw new SourceError(`${subject}: "${link.href}" is linked twice${via} — keep one`, line);
+        }
+        links.push(link);
+      }
+    }
+    return links;
+  };
+  for (const stmt of declared.values()) expand(stmt, []);
+  return statements.flatMap((stmt): Stmt[] => {
+    if (stmt.kind === 'url') return [];
+    if (!('attrs' in stmt) || stmt.attrs === undefined) return [stmt];
+    const listed = stmt.attrs[LINK_NAMES_KEY];
+    if (listed === undefined) return [stmt];
+    const subject = stmt.kind === 'node' ? `node "${stmt.name}"` : stmt.kind;
+    const links = flatten(JSON.parse(listed) as LinkEntry[], subject, stmt.line, []);
+    const { [LINK_NAMES_KEY]: _, ...attrs } = stmt.attrs;
+    attrs['url'] = links[0]!.href;
+    // As the parser does: the list is kept only when there is more than one bare address.
+    if (links.length > 1 || links.some((link) => link.name !== undefined || link.icon !== undefined)) attrs[LINKS_KEY] = JSON.stringify(links);
+    return [{ ...stmt, attrs } as Stmt];
+  });
+}
+
+/** `description for proxy, cache`: each name a box, or a named line, that has no description yet. */
+function attachDescriptions(attached: DescriptionStmt[], byName: Map<string, LayoutNode>, edges: LayoutEdge[]): void {
+  for (const stmt of attached) {
+    for (const target of stmt.targets!) {
+      const node = byName.get(target);
+      const lines = node ? [] : edges.filter((edge) => edge.name === target);
+      const things: { attrs: Attrs }[] = node ? [node] : lines;
+      if (things.length === 0) {
+        throw new SourceError(`description for "${target}": there is no box or named line called "${target}"`, stmt.line);
+      }
+      for (const thing of things) {
+        if (thing.attrs['description'] !== undefined) {
+          throw new SourceError(`description for "${target}": "${target}" already has a description — keep one`, stmt.line);
+        }
+        thing.attrs['description'] = stmt.text;
+      }
+    }
+  }
+}
+
 function collectIcons(statements: Stmt[], readIconFile: ((path: string) => string) | undefined): Map<string, Icon> {
   const icons = new Map<string, Icon>();
   for (const stmt of statements) {
@@ -782,7 +982,7 @@ function collectDefaults(
 /**
  * One bundle laid over a weaker one, key by key — except the body, which is
  * one thing said by either of two words. A default's `shape: cylinder` under
- * a style's `icon: disk` is not a node with two bodies; the style said what
+ * a style's `icon: hard-drive` is not a node with two bodies; the style said what
  * this node is drawn as, and that settles it.
  */
 function over(base: Attrs, top: Attrs): Attrs {
@@ -809,6 +1009,7 @@ function buildTree(
   styles: Map<string, Attrs>,
   defaults: Map<DefaultTarget, Attrs>,
   icons: ReadonlyMap<string, Icon>,
+  fontSize: number,
 ) {
   const nodes: LayoutNode[] = [];
   const byName = new Map<string, LayoutNode>();
@@ -921,7 +1122,11 @@ function buildTree(
       body,
       corners: 'rounded',
       text,
-      lines: linesFor(text, textAttrs, `"${stmt.name}"`, stmt.line),
+      lines: linesFor(text, textAttrs, `"${stmt.name}"`, stmt.line, {
+        styles,
+        fontSize,
+        base: fontSizeFor(kind, textAttrs, fontSize, stmt.line),
+      }),
       children: [],
       x: 0,
       y: 0,
@@ -1489,6 +1694,13 @@ function checkStyleKeys(statements: Stmt[]): void {
           stmt.line,
         );
       }
+      if (topKey(key) === 'description') {
+        throw new SourceError(
+          `style "${stmt.name}" has description:, which is about the things it describes rather than how they look — ` +
+            'to give several one text, write `description for a, b and c """…"""`',
+          stmt.line,
+        );
+      }
       if (topKey(key) === 'from' || topKey(key) === 'to') {
         throw new SourceError(
           `style "${stmt.name}" has ${key}:, which says where one line ends, so it is written on that edge`,
@@ -1592,6 +1804,7 @@ function buildEdges(
   defaults: Map<DefaultTarget, Attrs>,
   measurer: Measurer,
   fontSize: number,
+  icons: ReadonlyMap<string, Icon> = new Map(),
 ): LayoutEdge[] {
   const edges: LayoutEdge[] = [];
   // A line's name is used before or after it is written, so every name is
@@ -1693,18 +1906,35 @@ function buildEdges(
     // A line with a link and no text was once refused, as too thin to click.
     // The render now gives it an unseen wider target along its path, and the
     // page selects a line by the same, so it is accepted.
-    const texts = stmt.texts.map(({ text, textAttrs: own, place }) => {
+    const texts = stmt.texts.map(({ text, icon, name, textAttrs: own, place }) => {
       const textAttrs = { ...bracketOf('text', appearance), ...own };
-      const lines = linesFor(text, textAttrs, `edge ${what}`, stmt.line);
       const size = fontSizeFor('edge', textAttrs, fontSize, stmt.line);
+      if (icon !== undefined) {
+        // An icon label is two lines of text tall at the size a text on this line has, as a badge is.
+        const side = ICON_LINES * measurer.lineHeight(size);
+        return {
+          text: '',
+          icon: iconNamed(icon, stmt.line, icons),
+          iconName: icon,
+          ...(name !== undefined ? { name } : {}),
+          lines: [],
+          textAttrs,
+          place,
+          size,
+          width: side,
+          height: side,
+        };
+      }
+      const lines = linesFor(text, textAttrs, `edge ${what}`, stmt.line, { styles, fontSize, base: size });
       return {
         text,
+        ...(name !== undefined ? { name } : {}),
         lines,
         textAttrs,
         place,
         size,
         width: widestLine(lines, measurer, size),
-        height: lines.length * measurer.lineHeight(size),
+        height: linesTall(lines, measurer, size),
       };
     });
     edges.push({
@@ -2062,13 +2292,15 @@ function bracketOf(key: string, attrs: Attrs): Attrs {
 }
 
 /**
- * Every style the markup in this file names, resolved to the color it lends.
+ * Every style the markup in this file names that lends a color, resolved to
+ * that color. A style may lend a size instead or as well; the runs carry that
+ * themselves, from `sizeRuns`.
  *
  * A style is the only thing markup may name — never a color — so that a marked
  * word borrows a meaning the file already has instead of restating a value that
  * goes stale the day the thing it means is recolored. Both ways that can fail
- * are refused by name: a style nobody declared, and one that says nothing about
- * text and so would lend nothing.
+ * are refused by name: a style nobody declared, and one that gives text no
+ * color, size or face and so would lend nothing.
  */
 function markupColors(
   nodes: LayoutNode[],
@@ -2094,14 +2326,14 @@ function markupColors(
         );
       }
       const color = style['text.color'];
-      if (color === undefined) {
+      if (color === undefined && style['text.size'] === undefined && !stylesFace(style)) {
         throw new SourceError(
-          `${what}: its text marks [${name}], and style "${name}" says nothing about text — ` +
-            `write \`style ${name}  text: (color: …)\``,
+          `${what}: its text marks [${name}], and style "${name}" gives text no color, size, weight, italic or underline — ` +
+            `write \`style ${name}  text: (color: …)\`, or size:, weight: bold, italic: on or underline: on`,
           line,
         );
       }
-      colors[name] = color;
+      if (color !== undefined) colors[name] = color;
     }
   }
   return colors;
@@ -2121,8 +2353,10 @@ function markupColors(
  * what makes markup general where the `subtext:` slice it replaced could only
  * ever reach the tail of a text.
  */
-function linesFor(text: string, textAttrs: Attrs, subject: string, line: number): Line[] {
+function linesFor(text: string, textAttrs: Attrs, subject: string, line: number, sizes?: TextSizes): Line[] {
   const lines = splitRuns(parseMarkup(text, subject, line));
+  if (sizes) sizeRuns(lines, sizes, line);
+  faceRuns(lines, textAttrs, sizes?.styles, subject, line);
   const stated = textAttrs['wrap'];
   if (stated === undefined) return lines;
 
@@ -2130,7 +2364,87 @@ function linesFor(text: string, textAttrs: Attrs, subject: string, line: number)
   if (!Number.isInteger(columns) || columns < 1) {
     throw new SourceError(`wrap must be a whole number of characters, not "${stated}"`, line);
   }
-  return lines.flatMap((part) => wrapLine(part, columns));
+  return lines.flatMap((part) => wrapLine(part, columns, sizes?.base));
+}
+
+/** A face as written: each part on, off, or not said, so a mark can turn off what its text turned on. */
+type StatedFace = { [part in keyof Face]?: boolean };
+
+/**
+ * Read `weight:`, `italic:` and `underline:` from a text's settings, or from a
+ * style's under `text.`. A weight is a word, `bold` or `normal`: the faces
+ * reladraw draws in have no weights between, so a number would draw as one of
+ * the two depending on the machine.
+ */
+function statedFace(attrs: Attrs, prefix: '' | 'text.', subject: string, line: number): StatedFace {
+  const face: StatedFace = {};
+  const weight = attrs[`${prefix}weight`];
+  if (weight !== undefined) {
+    if (weight !== 'bold' && weight !== 'normal') {
+      throw new SourceError(`${subject}: a text's weight is bold or normal, not "${weight}"`, line);
+    }
+    face.bold = weight === 'bold';
+  }
+  for (const part of ['italic', 'underline'] as const) {
+    const value = attrs[`${prefix}${part}`];
+    if (value === undefined) continue;
+    if (value !== 'on' && value !== 'off') {
+      throw new SourceError(`${subject}: a text's ${part} is on or off, not "${value}"`, line);
+    }
+    face[part] = value === 'on';
+  }
+  return face;
+}
+
+/** Whether a style says anything about how its text's letters are drawn. */
+function stylesFace(style: Attrs): boolean {
+  return ['weight', 'italic', 'underline'].some((part) => style[`text.${part}`] !== undefined);
+}
+
+/**
+ * Give each run its face: the text's own, then its style's on top, so
+ * `[plain]…[/plain]` with `italic: off` can set a word upright inside an
+ * italic text. A run left plain carries no face, so a text that says none of
+ * this draws exactly as it always did.
+ */
+function faceRuns(lines: Line[], textAttrs: Attrs, styles: Map<string, Attrs> | undefined, subject: string, line: number): void {
+  const own = statedFace(textAttrs, '', subject, line);
+  for (const run of lines.flat()) {
+    const style = run.style === undefined ? undefined : styles?.get(run.style);
+    const stated = { ...own, ...(style === undefined ? {} : statedFace(style, 'text.', `style "${run.style}"`, line)) };
+    const face: Face = {};
+    if (stated.bold) face.bold = true;
+    if (stated.italic) face.italic = true;
+    if (stated.underline) face.underline = true;
+    if (Object.keys(face).length > 0) run.face = face;
+  }
+}
+
+/**
+ * What a text's marked runs need to know their size: the file's styles, the
+ * document's size that `small` and `1.2` are measured from, and the size of the
+ * text the runs sit in.
+ */
+interface TextSizes {
+  styles: Map<string, Attrs>;
+  fontSize: number;
+  base: number;
+}
+
+/**
+ * Give each marked run the size its style states (design.org 7.1). A run whose
+ * style states no size, or the same size as the text it sits in, keeps none,
+ * so a text marked only for color measures exactly as it always did. A style
+ * that doesn't exist is left for `markupColors` to refuse by name.
+ */
+function sizeRuns(lines: Line[], sizes: TextSizes, line: number): void {
+  for (const run of lines.flat()) {
+    if (run.style === undefined) continue;
+    const stated = sizes.styles.get(run.style)?.['text.size'];
+    if (stated === undefined) continue;
+    const size = fontSizeFor('node', { size: stated }, sizes.fontSize, line);
+    if (size !== sizes.base) run.size = size;
+  }
 }
 
 function bounds(nodes: LayoutNode[], marks: LayoutMark[]) {
@@ -2144,6 +2458,8 @@ function bounds(nodes: LayoutNode[], marks: LayoutMark[]) {
     maxX = Math.max(maxX, box.x + box.width);
     maxY = Math.max(maxY, box.y + box.height);
   }
+  // A diagram with nothing in it is an empty picture of just its margins, not one sized -Infinity.
+  if (minX === Infinity) return { minX: 0, minY: 0, maxX: 0, maxY: 0 };
   return { minX, minY, maxX, maxY };
 }
 
@@ -2158,4 +2474,201 @@ function normalize(nodes: LayoutNode[], marks: LayoutMark[], margin: number, sto
     box.x += dx;
     box.y += dy;
   }
+}
+
+/** Every name a statement's targets mention, points and moved points included. */
+function namesWithin(value: unknown, into: Set<string> = new Set()): Set<string> {
+  if (Array.isArray(value)) {
+    for (const item of value) namesWithin(item, into);
+  } else if (value !== null && typeof value === 'object') {
+    const record = value as Record<string, unknown>;
+    if (typeof record['name'] === 'string') into.add(record['name']);
+    for (const [key, inner] of Object.entries(record)) if (key !== 'name' && key !== 'line') namesWithin(inner, into);
+  }
+  return into;
+}
+
+/**
+ * Boxes placed against a line (design.org 4.6): on a point along it, or
+ * against one of its texts. The lines they need are drawn once the boxes
+ * those lines need are placed, and the boxes are placed against them: boxes,
+ * then lines, then what is placed against a line, then what is placed against
+ * that or ends on it. One pass; the placer's own laziness keeps the order, and
+ * a circle is refused. Returns the check run once everything is drawn, that
+ * no line a box was placed against moved when the rest was added.
+ */
+function placeAgainstLines(
+  placer: Placer,
+  nodes: LayoutNode[],
+  edges: LayoutEdge[],
+  byName: Map<string, LayoutNode>,
+  named: Map<string, PointStmt | RegionStmt>,
+): ((layout: Layout) => void) | undefined {
+  const lines = new Map(edges.filter((edge) => edge.name !== undefined).map((edge) => [edge.name!, edge]));
+  const legs = new Map<string, LayoutEdge>();
+  for (const edge of edges) for (const entry of edge.via ?? []) if (entry.leg) legs.set(entry.leg.name, edge);
+  const labels = new Map<string, { edge: LayoutEdge; index: number }>();
+  for (const edge of edges) {
+    edge.texts.forEach((text, index) => {
+      if (text.name === undefined) return;
+      if (byName.has(text.name) || named.has(text.name) || lines.has(text.name) || legs.has(text.name) || labels.has(text.name)) {
+        throw new SourceError(`a line's text is named ${text.name}, and that name is already taken — a name belongs to one thing`, edge.line);
+      }
+      labels.set(text.name, { edge, index });
+    });
+  }
+  const lineThing = (name: string) => lines.has(name) || legs.has(name) || labels.has(name);
+  const mentionsLine = (node: LayoutNode) => [...namesWithin(node.placements)].some(lineThing);
+  if (!nodes.some(mentionsLine) && ![...named.values()].some((stmt) => [...namesWithin(stmt.kind === 'point' ? stmt.point : stmt)].some((name) => name !== stmt.name && lineThing(name)))) {
+    return undefined;
+  }
+
+  // What is placed after the lines: boxes and named points and regions that
+  // name a line or something placed after the lines, with what they hold and
+  // what holds them; and the lines that end on, pass or name any of it.
+  const late = new Set<string>();
+  const lateEdges = new Set<LayoutEdge>();
+  const edgeNamed = (name: string) => lines.get(name) ?? legs.get(name) ?? labels.get(name)?.edge;
+  for (let changed = true; changed; ) {
+    changed = false;
+    const mark = (name: string) => {
+      if (late.has(name)) return;
+      late.add(name);
+      changed = true;
+    };
+    const touches = (names: Set<string>) => [...names].some((name) => late.has(name) || lateEdges.has(edgeNamed(name)!));
+    for (const node of nodes) {
+      if (late.has(node.name)) continue;
+      const names = namesWithin(node.placements);
+      if ([...names].some((name) => lineThing(name) || late.has(name))) mark(node.name);
+    }
+    for (const node of nodes) {
+      if (!late.has(node.name)) continue;
+      for (let up = node.parent; up; up = up.parent) mark(up.name);
+      for (const child of node.children) mark(child.name);
+    }
+    for (const [name, stmt] of named) {
+      if (!late.has(name) && [...namesWithin(stmt.kind === 'point' ? stmt.point : stmt)].some((each) => each !== name && (lineThing(each) || late.has(each)))) mark(name);
+    }
+    for (const edge of edges) {
+      if (lateEdges.has(edge)) continue;
+      const names = namesWithin([edge.via, edge.evenWith, edge.texts.map((text) => text.place)]);
+      for (const stop of edge.via ?? []) {
+        if (stop.stop?.kind === 'online') names.add(stop.stop.line);
+        if (stop.stop?.kind === 'alongside') names.add(stop.stop.leg);
+        if (stop.stop?.kind === 'bundle') names.add(stop.stop.bundle);
+      }
+      const ends = [edge.from, edge.to, ...(edge.bundle?.between ?? [])];
+      const onLines = [edge.onLine?.from, edge.onLine?.to].filter((other) => other !== undefined);
+      if (ends.some((end) => late.has(end.name)) || onLines.some((other) => lateEdges.has(other)) || touches(names)) {
+        lateEdges.add(edge);
+        changed = true;
+      }
+    }
+  }
+
+  // The lines drawn first, worked out once, the first time a box asks.
+  let first: { routes: Map<LayoutEdge, Route>; at: { node: LayoutNode; x: number; y: number } | undefined } | undefined;
+  let drawing = false;
+  const drawFirst = (subject: string, line: number) => {
+    if (first) return first;
+    if (drawing) {
+      throw new SourceError(`"${subject}" is placed against a line that can only be drawn once "${subject}" is placed — one of them has to be placed against something else`, line);
+    }
+    drawing = true;
+    const early = edges.filter((edge) => !lateEdges.has(edge));
+    const placedNodes = nodes.filter((node) => !late.has(node.name));
+    for (const node of placedNodes) {
+      node.x = placer.page(node, 'x');
+      node.y = placer.page(node, 'y');
+      node.width = placer.size(node, 'x');
+      node.height = placer.size(node, 'y');
+    }
+    locateStops(early, placer, byName, named);
+    locateEvenWith(early, placer, byName, named);
+    locateTextTargets(early, placer);
+    for (const edge of early) {
+      for (const which of ['from', 'to'] as const) {
+        if (edge.onMark?.[which] === undefined) continue;
+        const rect = placer.locate({ name: edge[which].name }, `edge ${describeEdge(edge)}`, edge.line);
+        Object.assign(edge[which], rect);
+      }
+    }
+    const routes = planLines({ nodes: placedNodes, edges: early, marks: [] } as unknown as Layout);
+    const anchor = placedNodes[0];
+    first = { routes, at: anchor ? { node: anchor, x: anchor.x, y: anchor.y } : undefined };
+    drawing = false;
+    return first;
+  };
+  const used = new Set<LayoutEdge>();
+
+  placer.lineThings = (target, subject, line) => {
+    if (!lineThing(target.name)) return undefined;
+    const edge = edgeNamed(target.name)!;
+    if (lateEdges.has(edge)) {
+      throw new SourceError(
+        `"${subject}" is placed against ${nameTarget(target)}, and line ${edge.name ?? describeEdge(edge)} can only be drawn once "${subject}" is placed — ` +
+          'it ends on it, or on something placed against it; place one of them against something else',
+        line,
+      );
+    }
+    const { routes } = drawFirst(subject, line);
+    const route = routes.get(edge)!;
+    used.add(edge);
+    const label = labels.get(target.name);
+    if (label && !lines.has(target.name)) {
+      if (target.along) throw new SourceError(`"${subject}" is placed against "${nameTarget(target)}", and ${target.name} is a line's text, not a line`, line);
+      return labelRect(edge, route, label.index);
+    }
+    if (target.part === 'text') {
+      if (!lines.has(target.name)) throw new SourceError(`"${subject}" is placed against "${nameTarget(target)}", and ${target.name} is a leg, which has no text`, line);
+      const texts = edge.texts.map((text, index) => ({ text, index })).filter(({ text }) => text.iconName === undefined);
+      if (texts.length !== 1) {
+        throw new SourceError(
+          `"${subject}" is placed against "${target.name} text", and line ${target.name} has ${texts.length === 0 ? 'no text' : `${texts.length} texts (${texts.map(({ text }) => `"${text.text}"`).join(', ')}) — name the one meant, such as (name: sent), and place it against that`}`,
+          line,
+        );
+      }
+      return labelRect(edge, route, texts[0]!.index);
+    }
+    if (!target.along) {
+      throw new SourceError(
+        `"${subject}" is placed against ${target.name}, which is a line, not a box — name a point on it: ` +
+          `${target.name} at 1/2, ${target.name} start, ${target.name} end${lines.has(target.name) ? `, or ${target.name} text` : ''}`,
+        line,
+      );
+    }
+    if (target.part !== undefined) throw new SourceError(`"${subject}" is placed against "${nameTarget(target)}", and a point on a line has no ${target.part}`, line);
+    const trace = lines.has(target.name) ? traceRoute(route) : route.legs.get(target.name)!;
+    const point = alongLength(trace, target.along.at);
+    return { x: point.x, y: point.y, width: 0, height: 0 };
+  };
+
+  return (layout: Layout) => {
+    if (!first || used.size === 0 || !first.at) return;
+    const dx = first.at.node.x - first.at.x;
+    const dy = first.at.node.y - first.at.y;
+    const now = planLines(layout);
+    for (const edge of used) {
+      const was = traceRoute(first.routes.get(edge)!);
+      const is = traceRoute(now.get(edge)!);
+      const same = was.length === is.length && was.every((point, index) => Math.abs(point.x + dx - is[index]!.x) < 0.5 && Math.abs(point.y + dy - is[index]!.y) < 0.5);
+      if (!same) {
+        throw new SourceError(
+          `line ${edge.name ?? describeEdge(edge)} is drawn differently once the lines ending on boxes placed against it are drawn, ` +
+            'so those boxes would sit where it no longer runs — give the line that shares its side with it a side of its own with from: or to:',
+          edge.line,
+        );
+      }
+    }
+  };
+}
+
+/** A line's label on the page, its words or picture without the patch round them. */
+function labelRect(edge: LayoutEdge, route: Route, index: number): Rect {
+  const placed = placeLineTexts(edge, route)[index]!;
+  const radians = (placed.angle * Math.PI) / 180;
+  const width = placed.text.width * Math.abs(Math.cos(radians)) + placed.text.height * Math.abs(Math.sin(radians));
+  const height = placed.text.width * Math.abs(Math.sin(radians)) + placed.text.height * Math.abs(Math.cos(radians));
+  return { x: placed.center.x - width / 2, y: placed.center.y - height / 2, width, height };
 }

@@ -130,6 +130,11 @@ export interface LayoutNode {
   /** Style attributes merged in from a named style, then overridden by the node's own. */
   appearance: Attrs;
 
+  /** `shape: table`, written out into rows and cells; what is left is its title band (design.org 5.1). */
+  table?: { titleFill?: string };
+  /** A table's row or section with a rule drawn across the table above it. */
+  ruleAbove?: boolean;
+
   /** What the author said about where it goes, kept so diagnostics can quote the source back. */
   placements: Placement[];
   /** `guide node`: placed, holding and placed against as any node, drawn only when guides are shown. */
@@ -193,6 +198,12 @@ export interface DepthStatement {
 /** One text on a line, measured, with what its bracket says about where it sits. */
 export interface LayoutEdgeText {
   text: string;
+  /** An icon label's picture; its `width` and `height` are the picture's square. */
+  icon?: Icon;
+  /** The icon's name as written, for messages. */
+  iconName?: string;
+  /** `(name: sent)`. */
+  name?: string;
   /** The text split into the lines that will be drawn, each as its runs. */
   lines: Line[];
   /** Its bracket's look, with a style's `text: (…)` underneath. */
@@ -294,9 +305,10 @@ export interface Layout {
   roots: LayoutNode[];
   edges: LayoutEdge[];
   /**
-   * Every style the file's markup names, resolved to the color it lends. The
-   * renderer needs it because a marked run borrows its color from a style
-   * rather than stating one, and styles are otherwise merged away by here.
+   * Every style the file's markup names that lends a color, resolved to that
+   * color. The renderer needs it because a marked run borrows its color from a
+   * style rather than stating one, and styles are otherwise merged away by
+   * here. A size a style lends is carried on the run itself.
    */
   markup: Record<string, string>;
   /** The pictures links' badges name, by name, for the page that draws the badges. */
@@ -351,4 +363,16 @@ export function joinedToText(node: LayoutNode): boolean {
 export function isWithin(node: LayoutNode, ancestor: LayoutNode): boolean {
   for (let at = node.parent; at; at = at.parent) if (at === ancestor) return true;
   return false;
+}
+
+/**
+ * Whether a box is placed `on` a point of this line or one of its texts
+ * (design.org 4.6): it hides the line under it, and that overlap is stated.
+ */
+export function sitsOnLine(node: LayoutNode, edge: LayoutEdge): boolean {
+  const names = new Set<string>();
+  if (edge.name !== undefined) names.add(edge.name);
+  for (const entry of edge.via ?? []) if (entry.leg) names.add(entry.leg.name);
+  for (const text of edge.texts) if (text.name !== undefined) names.add(text.name);
+  return node.placements.some((placement) => placement.kind === 'on' && placement.targets.some((target) => target.point === undefined && names.has(target.name)));
 }
